@@ -15,7 +15,7 @@ In Instruqt the sandbox setup script prepares everything below for you. Use this
 ## Prerequisites
 
 - [Dapr CLI](https://docs.dapr.io/getting-started/install-dapr-cli/) 1.19.1 and Dapr runtime 1.19.2, installed with `dapr init --runtime-version 1.19.2` (Docker required). The demos keep actor state in the Redis container that `dapr init` starts, and the reminders in Demo 4 live in the Scheduler container it starts.
-- `lsof`, which the smoke-test scripts use to stop the demo apps
+- For the [smoke tests](#smoke-tests) only: `lsof`, which the scripts use to stop the demo apps, `python3`, which they use to read the JSON answers, and the `docker` CLI, which the clean start uses to delete the actor state from the Redis container
 - The runtime for the language you want to run:
   - .NET SDK 10
   - Python 3.12 or later with [uv](https://docs.astral.sh/uv/)
@@ -240,11 +240,13 @@ curl -s -X POST 'http://localhost:5401/holds/hold-a/frenzy?mode=direct'
 {"mode":"direct","expected":100,"actual":1,"durationMs":53}
 ```
 
-`operations` logs one line per frenzy:
+`operations` logs one line per frenzy. The first call to `hold-a` also activates it, and about 15 seconds after the last frenzy the idle hold is deactivated:
 
 ```text
+operations CargoHold hold-a activated
 operations frenzy hold-a mode=actor expected=100 actual=100 durationMs=93
 operations frenzy hold-a mode=direct expected=100 actual=1 durationMs=53
+operations CargoHold hold-a deactivated
 ```
 
 Your `durationMs` values will differ. If you run each mode a few times, `actor` stays at 100 and `direct` stays at 1 or 2. There is no `loaded N crates` line in this demo, because 100 of them would bury the frenzy line.
@@ -278,9 +280,11 @@ curl -s -X POST http://localhost:5401/transfers -H 'Content-Type: application/js
 {"transfers":1,"from":{"holdId":"hold-a","crates":0},"to":{"holdId":"hold-b","crates":10}}
 ```
 
-`operations` logs:
+`operations` logs the activation of each hold on its first call (`hold-a` when you load it, `hold-b` when the quartermaster adds to it), then the transfer:
 
 ```text
+operations CargoHold hold-a activated
+operations CargoHold hold-b activated
 operations Quartermaster meridian moved 10 crates from hold-a to hold-b
 ```
 
@@ -351,7 +355,7 @@ Both counters, `airChecks` and `scrubberCycles`, are actor state, so they surviv
 | `POST /life-support/{deckId}/stop` | Calls `Stop`, which unregisters both. Answers `204`. |
 | `GET /life-support/{deckId}` | Answers `200 {"deckId": "deck-7", "airChecks": 4, "scrubberCycles": 2}`. |
 
-The timer and reminder names are `AirCheck` and `ScrubberCycle` in every language, because you see them in the sidecar's output below. The methods they call follow each language's naming (`AirCheck` in .NET, `air_check` in Python, `airCheck` in Java and TypeScript). In Python, Java and TypeScript a reminder arrives in one method, `receive_reminder` or `receiveReminder`, which gets the reminder's name; in .NET the reminder name is the name of the method it calls.
+The timer and reminder names are `AirCheck` and `ScrubberCycle` in every language, because you see them in the sidecar's output below. The methods they call follow each language's naming (`AirCheck` in .NET, `air_check` in Python, `airCheck` in Java and TypeScript). In Python, Java and TypeScript every reminder arrives in one method, `receive_reminder` or `receiveReminder`. In Python and Java that method gets the reminder's name; in TypeScript it gets only the reminder's payload. In .NET the reminder name is the name of the method it calls.
 
 **1. Start deck 7.** Run the demo, then:
 
@@ -383,6 +387,8 @@ curl -s http://localhost:5401/life-support/deck-7
 ```json
 {"deckId":"deck-7","airChecks":4,"scrubberCycles":2}
 ```
+
+Your counts will be higher if you take longer than 20 seconds, and that is fine for every status read in this demo: what matters is that `airChecks` stops counting after the restart in step 3 and `scrubberCycles` keeps going.
 
 The deck has had no call from you since `start`, yet it isn't deactivated after 15 seconds: each timer firing counts as activity.
 
