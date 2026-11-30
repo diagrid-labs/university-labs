@@ -7,11 +7,12 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Annotated, Literal
 
+from aiohttp import ClientError
 from dapr.actor import ActorId, ActorProxy
 from dapr.actor.runtime.config import ActorRuntimeConfig
 from dapr.actor.runtime.runtime import ActorRuntime
 from dapr.aio.clients import DaprClient
-from dapr.clients.exceptions import DaprGrpcError, DaprInternalError
+from dapr.clients.exceptions import DaprInternalError
 from dapr.ext.fastapi import DaprActor
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -118,9 +119,10 @@ def get_dapr_client(request: Request) -> DaprClient:
 DaprClientDep = Annotated[DaprClient, Depends(get_dapr_client)]
 
 
-# One handler turns any failed actor call (the sidecar is down, the actor raised) into the
-# error body, so the endpoints only describe the happy path. Failed actor calls raise
-# DaprHttpError, a subclass of DaprInternalError. A failed save_state in the direct frenzy
+# One handler turns any failed actor call into the error body, so the endpoints only describe
+# the happy path. An actor call that Dapr answers with an error (the actor raised, the actor
+# type is unknown) raises DaprHttpError, a subclass of DaprInternalError. A sidecar that is down
+# raises aiohttp's ClientError instead, handled below. A failed save_state in the direct frenzy
 # raises DaprInternalError too, so it lands here as well.
 @app.exception_handler(DaprInternalError)
 async def actor_call_failed(_: Request, error: DaprInternalError) -> JSONResponse:
@@ -128,10 +130,19 @@ async def actor_call_failed(_: Request, error: DaprInternalError) -> JSONRespons
     return JSONResponse({"error": "ACTOR_CALL_FAILED"}, status_code=500)
 
 
+# With the sidecar down there is no Dapr answer at all: the proxy cannot connect, and aiohttp
+# raises a ClientError (ClientConnectorError) instead of a DaprInternalError. It gets the same
+# error body.
+@app.exception_handler(ClientError)
+async def sidecar_unreachable(_: Request, error: ClientError) -> JSONResponse:
+    log.warning("operations actor call failed: %s", error)
+    return JSONResponse({"error": "ACTOR_CALL_FAILED"}, status_code=500)
+
+
 # A failed get_state in the direct frenzy raises DaprGrpcError instead, which is a
 # grpc.RpcError.
 @app.exception_handler(RpcError)
-async def state_call_failed(_: Request, error: DaprGrpcError) -> JSONResponse:
+async def state_call_failed(_: Request, error: RpcError) -> JSONResponse:
     log.warning("operations actor call failed: %s", error.details())
     return JSONResponse({"error": "ACTOR_CALL_FAILED"}, status_code=500)
 

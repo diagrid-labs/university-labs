@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Annotated
 
+from aiohttp import ClientError
 from dapr.actor import ActorId, ActorProxy
 from dapr.actor.runtime.config import ActorRuntimeConfig
 from dapr.actor.runtime.runtime import ActorRuntime
@@ -91,12 +92,22 @@ def get_holds() -> Holds:
 HoldsDep = Annotated[Holds, Depends(get_holds)]
 
 
-# One handler turns any failed actor call (the sidecar is down, the actor raised) into the
-# error body, so the endpoints only describe the happy path. Failed actor calls raise
-# DaprHttpError, a subclass of DaprInternalError.
+# One handler turns any failed actor call into the error body, so the endpoints only describe
+# the happy path. An actor call that Dapr answers with an error (the actor raised, the actor
+# type is unknown) raises DaprHttpError, a subclass of DaprInternalError. A sidecar that is down
+# raises aiohttp's ClientError instead, handled below.
 @app.exception_handler(DaprInternalError)
 async def actor_call_failed(_: Request, error: DaprInternalError) -> JSONResponse:
     log.warning("operations actor call failed: %s", error.message)
+    return JSONResponse({"error": "ACTOR_CALL_FAILED"}, status_code=500)
+
+
+# With the sidecar down there is no Dapr answer at all: the proxy cannot connect, and aiohttp
+# raises a ClientError (ClientConnectorError) instead of a DaprInternalError. It gets the same
+# error body.
+@app.exception_handler(ClientError)
+async def sidecar_unreachable(_: Request, error: ClientError) -> JSONResponse:
+    log.warning("operations actor call failed: %s", error)
     return JSONResponse({"error": "ACTOR_CALL_FAILED"}, status_code=500)
 
 
