@@ -34,8 +34,11 @@ public sealed class CargoHoldActor(ActorActivationContext context, ILogger<Cargo
     public async Task<int> AddCrates(int count, CancellationToken cancellationToken = default)
     {
         // The endpoint validates the count, but the actor checks it too: anyone can call an actor
-        // straight through the sidecar.
-        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        // straight through the sidecar. It uses the same rule as the endpoint (1 to 1000).
+        if (!Validation.IsValidCount(count))
+        {
+            throw new ArgumentOutOfRangeException(nameof(count), count, "count must be from 1 to 1000");
+        }
 
         // Reads "crates" from the actor state store, or starts at 0 for a new hold. No other call
         // to this hold can run in between the read and the write: that is the turn.

@@ -11,7 +11,7 @@ from dapr.actor import ActorId, ActorProxy
 from dapr.actor.runtime.config import ActorRuntimeConfig
 from dapr.actor.runtime.runtime import ActorRuntime
 from dapr.aio.clients import DaprClient
-from dapr.clients.exceptions import DaprInternalError
+from dapr.clients.exceptions import DaprGrpcError, DaprInternalError
 from dapr.ext.fastapi import DaprActor
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -120,19 +120,19 @@ DaprClientDep = Annotated[DaprClient, Depends(get_dapr_client)]
 
 # One handler turns any failed actor call (the sidecar is down, the actor raised) into the
 # error body, so the endpoints only describe the happy path. Failed actor calls raise
-# DaprHttpError, a subclass of DaprInternalError.
+# DaprHttpError, a subclass of DaprInternalError. A failed save_state in the direct frenzy
+# raises DaprInternalError too, so it lands here as well.
 @app.exception_handler(DaprInternalError)
 async def actor_call_failed(_: Request, error: DaprInternalError) -> JSONResponse:
     log.warning("operations actor call failed: %s", error.message)
     return JSONResponse({"error": "ACTOR_CALL_FAILED"}, status_code=500)
 
 
-# The State API calls of the direct frenzy fail with a gRPC error instead.
+# A failed get_state in the direct frenzy raises DaprGrpcError instead, which is a
+# grpc.RpcError.
 @app.exception_handler(RpcError)
-async def state_call_failed(_: Request, error: RpcError) -> JSONResponse:
-    # The async client raises AioRpcError, a subclass of grpc.RpcError that has details().
-    message = error.details() if hasattr(error, "details") else str(error)
-    log.warning("operations actor call failed: %s", message)
+async def state_call_failed(_: Request, error: DaprGrpcError) -> JSONResponse:
+    log.warning("operations actor call failed: %s", error.details())
     return JSONResponse({"error": "ACTOR_CALL_FAILED"}, status_code=500)
 
 
@@ -203,7 +203,7 @@ async def frenzy(hold_id: str, holds: HoldsDep, dapr: DaprClientDep, mode: str |
 
         actual = int((await dapr.get_state(STATE_STORE, key)).data)
 
-    duration_ms = max(1, round(elapsed * 1000))
+    duration_ms = round(elapsed * 1000)
     log.info(
         "operations frenzy %s mode=%s expected=%d actual=%d durationMs=%d",
         hold_id, mode, FRENZY_CALLS, actual, duration_ms,

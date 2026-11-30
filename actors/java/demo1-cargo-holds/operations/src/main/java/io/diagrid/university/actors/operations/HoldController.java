@@ -1,5 +1,6 @@
 package io.diagrid.university.actors.operations;
 
+import java.util.Objects;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,8 +24,8 @@ class HoldController {
         AddCratesRequest request = validation.requireValidRequest(body == null ? "" : body);
 
         // The actor call is a Mono. The controller blocks on it; the actor never does.
-        int crates = proxies.hold(holdId).addCrates(request.count()).block();
-        return new HoldView(holdId, crates);
+        Integer crates = proxies.hold(holdId).addCrates(request.count()).block();
+        return new HoldView(holdId, Objects.requireNonNull(crates, "addCrates returned no value"));
     }
 
     @GetMapping("/holds/{holdId}")
@@ -32,7 +33,7 @@ class HoldController {
         validation.requireValidId(holdId);
 
         // Calling a hold that was never loaded activates it, and it starts with 0 crates.
-        int crates = proxies.hold(holdId).getCrates().block();
-        return new HoldView(holdId, crates);
+        Integer crates = proxies.hold(holdId).getCrates().block();
+        return new HoldView(holdId, Objects.requireNonNull(crates, "getCrates returned no value"));
     }
 }

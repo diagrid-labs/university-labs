@@ -1,5 +1,5 @@
 import { performance } from "node:perf_hooks";
-import { setTimeout } from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ActorId, ActorProxyBuilder, DaprServer } from "@dapr/dapr";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { CargoHold, type CargoHoldApi } from "./actors.ts";
@@ -124,7 +124,7 @@ app.post("/holds/:id/frenzy", async (req: Request<{ id: string }>, res: Response
       // Stands in for the real work a handler does between its read and its write (a price
       // lookup, a validation call). Every task reads before any task writes, so the writes
       // overwrite each other and the count ends far below 100.
-      await setTimeout(20);
+      await sleep(20);
       await server.client.state.save(STATE_STORE, [{ key, value: value + 1 }]);
     };
 
@@ -135,7 +135,7 @@ app.post("/holds/:id/frenzy", async (req: Request<{ id: string }>, res: Response
     actual = await readCounter(key);
   }
 
-  const durationMs = Math.max(1, Math.round(elapsedMs));
+  const durationMs = Math.round(elapsedMs);
   console.log(
     `operations frenzy ${id} mode=${mode} expected=${FRENZY_CALLS} actual=${actual} durationMs=${durationMs}`,
   );

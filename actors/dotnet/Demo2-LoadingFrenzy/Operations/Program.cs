@@ -1,9 +1,9 @@
+using System.Diagnostics;
 using System.Text.Json.Serialization;
 using Dapr.Actors.Next.Abstractions;
 using Dapr.Actors.Next.Abstractions.Options;
-using System.Diagnostics;
-using Dapr.Client;
 using Dapr.Actors.Next.Core.Client;
+using Dapr.Client;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Operations;
 
@@ -32,14 +32,13 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 // One exception handler maps a failed actor call to the error body (see ActorErrorHandler).
 builder.Services.AddExceptionHandler<ActorErrorHandler>();
+builder.Services.AddProblemDetails();
 
 // The direct path of the frenzy talks to the State API with a DaprClient, with no actor involved.
 builder.Services.AddDaprClient();
 
 var app = builder.Build();
-// ActorErrorHandler answers every failure. The empty lambda only satisfies the middleware, which
-// needs a handler or AddProblemDetails() to start; ActorErrorHandler always handles first.
-app.UseExceptionHandler(_ => { });
+app.UseExceptionHandler();
 
 var holds = app.MapGroup("/holds");
 
@@ -92,7 +91,6 @@ holds.MapPost("/{holdId}/frenzy", async Task<Results<Ok<FrenzyResult>, BadReques
     }
 
     int actual;
-    long durationMs;
     var stopwatch = new Stopwatch();
 
     if (mode == "actor")
@@ -130,7 +128,7 @@ holds.MapPost("/{holdId}/frenzy", async Task<Results<Ok<FrenzyResult>, BadReques
         actual = await dapr.GetStateAsync<int>(StateStore, key, cancellationToken: cancellationToken);
     }
 
-    durationMs = Math.Max(1, stopwatch.ElapsedMilliseconds);
+    var durationMs = stopwatch.ElapsedMilliseconds;
     logger.LogInformation(
         "operations frenzy {HoldId} mode={Mode} expected={Expected} actual={Actual} durationMs={DurationMs}",
         holdId, mode, FrenzyCalls, actual, durationMs);

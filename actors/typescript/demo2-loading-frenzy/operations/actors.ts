@@ -7,6 +7,13 @@ export interface CargoHoldApi {
   emptyHold(): Promise<void>;
 }
 
+// A bad count is a broken caller, so the actor throws and the caller gets a failed call.
+const requireValidCount = (count: number): void => {
+  if (!Number.isInteger(count) || count < 1) {
+    throw new Error(`count must be at least 1, got ${count}`);
+  }
+};
+
 // The class name is the actor type name that Dapr knows this actor by.
 export class CargoHold extends AbstractActor implements CargoHoldApi {
   // Runs when Dapr creates this hold in memory: on its first call, or on the first call after
@@ -23,6 +30,9 @@ export class CargoHold extends AbstractActor implements CargoHoldApi {
   // Dapr runs one call at a time per hold (a turn), so two simultaneous loads can't overwrite
   // each other. The SDK saves the state when the method returns.
   async addCrates(count: number): Promise<number> {
+    // The route validates the count, but the actor checks it too: anyone can call an actor
+    // straight through the sidecar.
+    requireValidCount(count);
     const before = await this.crates();
     const now = before + count;
     await this.getStateManager<number>().setState("crates", now);

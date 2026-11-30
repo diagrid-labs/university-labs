@@ -112,7 +112,7 @@ async def add_crates(hold_id: str, request: Request, holds: HoldsDep):
         count = AddCratesRequest.model_validate(await request.json()).count
     except (ValueError, ValidationError):
         count = None
-    if not valid_count(count):
+    if count is None or not valid_count(count):
         return JSONResponse({"error": "INVALID_COUNT"}, status_code=400)
 
     crates = await holds.get(hold_id).add_crates(count)

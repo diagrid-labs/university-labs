@@ -1,7 +1,7 @@
 {
   "name": "operations",
   "version": "0.1.0",
-  "description": "Loads and counts crates in cargo holds, one Dapr actor per hold",
+  "description": "Loads a cargo hold 100 times at once, with and without a Dapr actor",
   "private": true,
   "type": "module",
   "scripts": {

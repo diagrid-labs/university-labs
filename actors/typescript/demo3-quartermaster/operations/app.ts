@@ -123,7 +123,8 @@ app.get("/quartermaster", async (_req: Request, res: Response) => {
 
 // One error handler for every route: Express 5 passes errors thrown in async handlers here.
 // A body that express.json() cannot parse or accept (malformed JSON, too large) is a bad count
-// on the crates route and a bad ID on the transfers route. Anything else is a failed actor call and becomes the agreed 500.
+// on the crates route and a bad ID on the transfers route. Anything else is a failed actor call
+// and becomes the agreed 500.
 const isBodyError = (err: { type?: string }): boolean =>
   err instanceof SyntaxError || (typeof err.type === "string" && err.type.startsWith("entity."));
 

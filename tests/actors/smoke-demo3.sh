@@ -49,7 +49,10 @@ assert_eq '200 {"transfers":1}' "$(get_json $APP_URL/quartermaster)" "a refused 
 # holds is then 14, and it must still be 14 afterwards: each hold takes one call at a time, and so
 # does the quartermaster, so no crate is lost or counted twice.
 assert_eq '200 {"holdId":"hold-a","crates":10}' "$(post_json $APP_URL/holds/hold-a/crates '{"count":4}')" "hold-a topped up to 10"
-TMP="$(mktemp -d)"
+# The results go in the demo's git-ignored .dapr folder, so a failed run leaves nothing in /tmp.
+TMP="$DEMO_DIR/.dapr/smoke-transfers"
+rm -rf "$TMP"
+mkdir -p "$TMP"
 PIDS=""
 for i in 1 2 3 4 5 6 7 8 9 10; do
   transfer '{"from":"hold-a","to":"hold-b","count":1}' >"$TMP/$i" &

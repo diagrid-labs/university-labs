@@ -57,13 +57,13 @@ app.post(
   },
   express.json(),
   async (req: Request<{ id: string }>, res: Response) => {
-  const { id } = req.params;
-  const count: unknown = req.body?.count;
-  if (!validCount(count)) {
-    res.status(400).json({ error: "INVALID_COUNT" });
-    return;
-  }
-  res.json({ holdId: id, crates: await hold(id).addCrates(count) });
+    const { id } = req.params;
+    const count: unknown = req.body?.count;
+    if (!validCount(count)) {
+      res.status(400).json({ error: "INVALID_COUNT" });
+      return;
+    }
+    res.json({ holdId: id, crates: await hold(id).addCrates(count) });
   },
 );
 

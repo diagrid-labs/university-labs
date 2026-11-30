@@ -1,7 +1,7 @@
 [project]
 name = "operations"
 version = "0.1.0"
-description = "Loads cargo holds with Dapr actors, and compares them with plain state writes"
+description = "Moves crates between cargo holds with a quartermaster actor"
 requires-python = ">=3.12"
 dependencies = [
     "dapr[fastapi]==1.19.0",

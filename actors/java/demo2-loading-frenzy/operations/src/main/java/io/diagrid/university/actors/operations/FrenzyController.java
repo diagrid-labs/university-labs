@@ -1,6 +1,7 @@
 package io.diagrid.university.actors.operations;
 
 import io.dapr.client.DaprClient;
+import io.dapr.client.domain.State;
 import java.time.Duration;
 import java.util.Objects;
 import org.slf4j.Logger;
@@ -40,7 +41,7 @@ class FrenzyController {
         int actual;
         long startedAt;
         long elapsedNanos;
-        if (mode.equals("actor")) {
+        if ("actor".equals(mode)) {
             // The lesson: Dapr queues the calls per actor ID and runs them one at a time, so each
             // addCrates reads and writes without another call in between. All 100 land. The price
             // is in durationMs: a single busy actor ID is a bottleneck.
@@ -66,19 +67,23 @@ class FrenzyController {
                             // any call writes, so the writes overwrite each other and the count
                             // ends far below 100.
                             .flatMap(state -> Mono.delay(Duration.ofMillis(20))
-                                    .then(daprClient.saveState(STATE_STORE, key, state.getValue() + 1))),
+                                    .then(daprClient.saveState(STATE_STORE, key, counter(state) + 1))),
                             CALLS)
                     .blockLast();
             elapsedNanos = System.nanoTime() - startedAt;
 
-            actual = Objects.requireNonNull(
-                    daprClient.getState(STATE_STORE, key, Integer.class).block(), "state read returned nothing")
-                    .getValue();
+            actual = counter(Objects.requireNonNull(
+                    daprClient.getState(STATE_STORE, key, Integer.class).block(), "state read returned nothing"));
         }
 
-        long durationMs = Math.max(1, elapsedNanos / 1_000_000);
+        long durationMs = elapsedNanos / 1_000_000;
         log.info("operations frenzy {} mode={} expected={} actual={} durationMs={}",
                 holdId, mode, CALLS, actual, durationMs);
         return new FrenzyResult(mode, CALLS, actual, durationMs);
+    }
+
+    // The frenzy saves 0 before it starts, so the key always has a value.
+    private static int counter(State<Integer> state) {
+        return Objects.requireNonNull(state.getValue(), "frenzy counter has no value");
     }
 }

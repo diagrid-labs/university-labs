@@ -15,7 +15,7 @@
   <artifactId>operations</artifactId>
   <version>0.0.1-SNAPSHOT</version>
   <name>Operations</name>
-  <description>Loads cargo holds with Dapr actors</description>
+  <description>Loads a cargo hold 100 times at once, with and without a Dapr actor</description>
 
   <properties>
     <java.version>17</java.version>

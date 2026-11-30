@@ -58,9 +58,6 @@ class CargoHold(Actor, CargoHoldInterface):
         total = await self._crates() + count
         # The SDK saves the state when the method returns, so there is no save_state call here.
         await self._state_manager.set_state("crates", total)
-
-        # No "loaded N crates" log line in this demo: a frenzy makes 100 calls and the line
-        # would bury everything else in the terminal.
         return total
 
     async def get_crates(self) -> int:

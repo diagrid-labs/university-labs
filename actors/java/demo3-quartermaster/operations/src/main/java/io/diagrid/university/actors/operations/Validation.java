@@ -48,7 +48,7 @@ class Validation {
         } catch (RuntimeException e) {
             throw new InvalidInputException("INVALID_COUNT");
         }
-        if (!count.isInt() || count.intValue() < 1 || count.intValue() > MAX_COUNT) {
+        if (!isValidCount(count)) {
             throw new InvalidInputException("INVALID_COUNT");
         }
         return new AddCratesRequest(count.intValue());
@@ -73,13 +73,18 @@ class Validation {
         if (!isValidId(from) || !isValidId(to)) {
             throw new InvalidInputException("INVALID_ID");
         }
-        if (!count.isInt() || count.intValue() < 1 || count.intValue() > MAX_COUNT) {
+        if (!isValidCount(count)) {
             throw new InvalidInputException("INVALID_COUNT");
         }
         if (from.stringValue().equals(to.stringValue())) {
             throw new InvalidInputException("SAME_HOLD");
         }
         return new TransferRequest(from.stringValue(), to.stringValue(), count.intValue());
+    }
+
+    // A count is a JSON integer from 1 to 1000: "5", 2.5 or a missing field is refused.
+    private static boolean isValidCount(JsonNode count) {
+        return count != null && count.isInt() && count.intValue() >= 1 && count.intValue() <= MAX_COUNT;
     }
 
     // Only a JSON string can be an ID: a number or a missing field is refused, not converted.

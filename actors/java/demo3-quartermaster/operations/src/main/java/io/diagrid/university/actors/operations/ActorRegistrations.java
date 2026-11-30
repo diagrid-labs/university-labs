@@ -11,8 +11,9 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 class ActorRegistrations {
 
-    // Registering the type tells the sidecar that this app hosts CargoHold and Quartermaster actors. The sidecar
-    // asks for the list when the app starts, and the SDK's own controller answers it.
+    // Registering the types tells the sidecar that this app hosts CargoHold and Quartermaster
+    // actors. The sidecar asks for the list when the app starts, and the SDK's own controller
+    // answers it.
     @Bean
     ApplicationRunner registerActors(ActorRuntime actorRuntime, DaprObjectSerializer json, ActorProxies proxies) {
         return args -> {

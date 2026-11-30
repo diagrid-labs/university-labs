@@ -98,6 +98,8 @@ echo "PASS: the sidecar's /reminders still lists ScrubberCycle"
 
 # --- Stop unregisters both, and nothing fires. ---
 assert_eq "204" "$(post_json $APP_URL/life-support/deck-7/stop '' | cut -d' ' -f1)" "stop deck-7 returns 204"
+# Let a callback that was already in flight when stop arrived finish logging before the snapshot.
+sleep 2
 AIR_STOP="$(count_log "$OPS" operations "$AIR")"
 SCRUB_STOP="$(count_log "$OPS" operations "$SCRUB")"
 sleep 15

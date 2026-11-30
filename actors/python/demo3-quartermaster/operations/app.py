@@ -167,7 +167,9 @@ async def transfer(request: Request, quartermaster: QuartermasterDep):
 
     # The checks run in this order, the same in every language: the from ID, the to ID, the
     # count, then from = to. The first one that fails is the error.
-    if not isinstance(from_id, str) or not valid_id(from_id) or not isinstance(to_id, str) or not valid_id(to_id):
+    valid_from = isinstance(from_id, str) and valid_id(from_id)
+    valid_to = isinstance(to_id, str) and valid_id(to_id)
+    if not (valid_from and valid_to):
         return JSONResponse({"error": "INVALID_ID"}, status_code=400)
     # bool is an int in Python, and true is not a count.
     if not isinstance(count, int) or isinstance(count, bool) or not valid_count(count):

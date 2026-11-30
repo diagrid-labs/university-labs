@@ -60,9 +60,8 @@ public class LifeSupportActor extends AbstractActor implements LifeSupport, Remi
                 .map(counts -> new LifeSupportStatus(counts.getT1(), counts.getT2()));
     }
 
-    // The timer callback: Dapr finds this method by the name given to registerActorTimer (it is on the interface).
-    // A timer callback is a turn like any other call: no other call to this deck runs at the same
-    // time.
+    // The timer callback named in start(). It is a turn like any other call: no other call to
+    // this deck runs at the same time.
     @Override
     public Mono<Void> airCheck() {
         return increment("airChecks")
