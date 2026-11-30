@@ -1,0 +1,15 @@
+version: 1
+common:
+  # The actor state store, shared by this language's demos.
+  resourcesPaths:
+    - ../resources
+apps:
+  - appID: operations
+    appDirPath: ./operations
+    # The Python SDK serves the actor endpoints from the FastAPI app, so the sidecar calls the
+    # same HTTP port as the endpoints you call with curl.
+    appPort: 5401
+    daprHTTPPort: 3540
+    # The actor proxy and the actor runtime talk to the sidecar over gRPC.
+    daprGRPCPort: 50340
+    command: ["uv", "run", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", "5401"]
