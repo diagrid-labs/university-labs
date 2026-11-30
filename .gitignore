@@ -183,6 +183,14 @@ workflow/**/node_modules/
 workflow/**/.venv/
 workflow/**/.dapr/
 
+# Dapr actors track: build output, dependencies and `dapr run -f .` logs.
+actors/**/bin/
+actors/**/obj/
+actors/**/target/
+actors/**/node_modules/
+actors/**/.venv/
+actors/**/.dapr/
+
 # Agent tracks: `dapr run -f` logs.
 deepagents/**/.dapr/
 langgraph/**/.dapr/
