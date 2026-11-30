@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, ValidationError
 from pydantic.alias_generators import to_camel
 
-from actors import CargoHold, CargoHoldInterface, Quartermaster, QuartermasterInterface
+from actors import MAX_COUNT, CargoHold, CargoHoldInterface, Quartermaster, QuartermasterInterface
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("operations")
@@ -52,8 +52,7 @@ class QuartermasterView(CamelModel):
 
 
 # The input rules, the same in every language of the track. The endpoints check them before
-# they call an actor.
-MAX_COUNT = 1000
+# they call an actor. MAX_COUNT comes from actors.py, because the actors check the count too.
 # Hold IDs are lowercase letters, digits and dashes, at most 32 characters. fullmatch ends the
 # match at the very end; "$" would also accept a trailing newline.
 ID_PATTERN = re.compile(r"[a-z0-9-]{1,32}")
@@ -66,6 +65,16 @@ def valid_id(hold_id: str) -> bool:
 # A count is a whole number from 1 to 1000. A missing count is None.
 def valid_count(count: int | None) -> bool:
     return count is not None and 1 <= count <= MAX_COUNT
+
+
+# A body counts only when it is sent as JSON (Content-Type: application/json), the same as in the
+# other languages of the track. Any other body is treated as no body. A malformed JSON body
+# raises ValueError.
+async def json_body(request: Request) -> Any:
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if media_type != "application/json":
+        return None
+    return await request.json()
 
 
 # There is one quartermaster on the ship, so its actor ID is fixed.
@@ -145,7 +154,7 @@ async def add_crates(hold_id: str, request: Request, holds: HoldsDep):
     # with its own 422, and it would do that before the ID check. Any body that is not a JSON
     # object with an integer count (malformed, "5", 2.5, missing) ends up as "no count".
     try:
-        count = AddCratesRequest.model_validate(await request.json()).count
+        count = AddCratesRequest.model_validate(await json_body(request)).count
     except (ValueError, ValidationError):
         count = None
     if count is None or not valid_count(count):
@@ -169,7 +178,7 @@ async def transfer(request: Request, quartermaster: QuartermasterDep):
     # The body is read by hand, so each field gets its own error and no 422 leaks. A body that
     # is not a JSON object has no fields at all and fails the first check: INVALID_ID.
     try:
-        body = await request.json()
+        body = await json_body(request)
     except ValueError:
         body = None
     if not isinstance(body, dict):

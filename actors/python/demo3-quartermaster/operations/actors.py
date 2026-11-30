@@ -5,6 +5,9 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 log = logging.getLogger("operations")
 
+# The most crates one call may add, remove or transfer. app.py imports it for its own check.
+MAX_COUNT = 1000
+
 INSUFFICIENT_CRATES = "INSUFFICIENT_CRATES"
 
 
@@ -49,10 +52,10 @@ class CargoHold(Actor, CargoHoldInterface):
         log.info("operations CargoHold %s deactivated", self.id)
 
     async def add_crates(self, count: int) -> int:
-        # The app validates the count, but the actor checks it too: anyone can call an actor
-        # straight through the sidecar.
-        if count < 1:
-            raise ValueError(f"count must be at least 1, got {count}")
+        # The app validates the count, but the actor checks it too (from 1 to 1000): anyone can
+        # call an actor straight through the sidecar.
+        if not 1 <= count <= MAX_COUNT:
+            raise ValueError(f"count must be from 1 to {MAX_COUNT}, got {count}")
 
         # No other call to this hold can run between this read and the write: that is the turn.
         total = await self._crates() + count
@@ -65,8 +68,8 @@ class CargoHold(Actor, CargoHoldInterface):
 
     async def remove_crates(self, count: int) -> dict:
         # The same guard as add_crates: a bad count is a broken caller, so it raises.
-        if count < 1:
-            raise ValueError(f"count must be at least 1, got {count}")
+        if not 1 <= count <= MAX_COUNT:
+            raise ValueError(f"count must be from 1 to {MAX_COUNT}, got {count}")
 
         # The check and the write are in one turn, so no other call can take the crates between
         # them: the hold never goes below 0.

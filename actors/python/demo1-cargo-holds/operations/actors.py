@@ -4,6 +4,9 @@ from dapr.actor import Actor, ActorInterface, actormethod
 
 log = logging.getLogger("operations")
 
+# The most crates one call may add, remove or transfer. app.py imports it for its own check.
+MAX_COUNT = 1000
+
 
 # The contract callers program against. Callers only need this interface, never the class that
 # implements it: the proxy turns each call into a request to the sidecar. The name goes in
@@ -32,10 +35,10 @@ class CargoHold(Actor, CargoHoldInterface):
         log.info("operations CargoHold %s deactivated", self.id)
 
     async def add_crates(self, count: int) -> int:
-        # The app validates the count, but the actor checks it too: anyone can call an actor
-        # straight through the sidecar.
-        if count < 1:
-            raise ValueError(f"count must be at least 1, got {count}")
+        # The app validates the count, but the actor checks it too (from 1 to 1000): anyone can
+        # call an actor straight through the sidecar.
+        if not 1 <= count <= MAX_COUNT:
+            raise ValueError(f"count must be from 1 to {MAX_COUNT}, got {count}")
 
         # No other call to this hold can run between this read and the write: that is the turn.
         total = await self._crates() + count

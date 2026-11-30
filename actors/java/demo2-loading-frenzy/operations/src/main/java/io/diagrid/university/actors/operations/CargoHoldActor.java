@@ -37,10 +37,10 @@ public class CargoHoldActor extends AbstractActor implements CargoHold {
 
     @Override
     public Mono<Integer> addCrates(int count) {
-        // The controller validates the count, but the actor checks it too: anyone can call an
-        // actor straight through the sidecar.
-        if (count < 1) {
-            return Mono.error(new IllegalArgumentException("count must be at least 1, got " + count));
+        // The controller validates the count, but the actor checks it too (from 1 to 1000): anyone
+        // can call an actor straight through the sidecar.
+        if (count < 1 || count > Validation.MAX_COUNT) {
+            return Mono.error(new IllegalArgumentException("count must be from 1 to 1000, got " + count));
         }
 
         // No other call to this hold can run between this read and the write: that is the turn.

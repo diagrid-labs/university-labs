@@ -40,10 +40,14 @@ export interface QuartermasterApi {
 
 const INSUFFICIENT_CRATES = "INSUFFICIENT_CRATES";
 
-// A bad count is a broken caller, so the actor throws and the caller gets a failed call.
+// The most crates one call may add, remove or transfer. app.ts imports it for its own check.
+export const MAX_COUNT = 1000;
+
+// A count is a whole number from 1 to 1000. A bad count is a broken caller, so the actor throws
+// and the caller gets a failed call.
 const requireValidCount = (count: number): void => {
-  if (!Number.isInteger(count) || count < 1) {
-    throw new Error(`count must be at least 1, got ${count}`);
+  if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) {
+    throw new Error(`count must be from 1 to ${MAX_COUNT}, got ${count}`);
   }
 };
 

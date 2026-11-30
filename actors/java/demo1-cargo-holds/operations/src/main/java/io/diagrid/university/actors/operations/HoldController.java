@@ -1,10 +1,12 @@
 package io.diagrid.university.actors.operations;
 
 import java.util.Objects;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -19,9 +21,11 @@ class HoldController {
     }
 
     @PostMapping("/holds/{holdId}/crates")
-    HoldView addCrates(@PathVariable String holdId, @RequestBody(required = false) String body) {
+    HoldView addCrates(@PathVariable String holdId,
+            @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
+            @RequestBody(required = false) String body) {
         validation.requireValidId(holdId);
-        AddCratesRequest request = validation.requireValidRequest(body == null ? "" : body);
+        AddCratesRequest request = validation.requireValidRequest(contentType, body);
 
         // The actor call is a Mono. The controller blocks on it; the actor never does.
         Integer crates = proxies.hold(holdId).addCrates(request.count()).block();

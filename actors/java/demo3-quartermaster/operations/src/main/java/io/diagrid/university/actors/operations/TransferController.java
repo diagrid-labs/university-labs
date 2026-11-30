@@ -1,10 +1,12 @@
 package io.diagrid.university.actors.operations;
 
 import java.util.Objects;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -25,8 +27,10 @@ class TransferController {
     // own 400 never leaks. The return type is Object: a TransferView or, for a refusal, an
     // ApiErrors.ErrorBody with a 409.
     @PostMapping("/transfers")
-    ResponseEntity<?> transfer(@RequestBody(required = false) String body) {
-        TransferRequest request = validation.requireValidTransfer(body == null ? "" : body);
+    ResponseEntity<?> transfer(
+            @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
+            @RequestBody(required = false) String body) {
+        TransferRequest request = validation.requireValidTransfer(contentType, body);
 
         // The controller calls only the quartermaster. The quartermaster calls the holds itself.
         TransferResult result = Objects.requireNonNull(

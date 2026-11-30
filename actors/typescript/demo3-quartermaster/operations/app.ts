@@ -1,6 +1,6 @@
 import { ActorId, ActorProxyBuilder, DaprServer } from "@dapr/dapr";
 import express, { type NextFunction, type Request, type Response } from "express";
-import { CargoHold, Quartermaster, type CargoHoldApi, type QuartermasterApi } from "./actors.ts";
+import { CargoHold, MAX_COUNT, Quartermaster, type CargoHoldApi, type QuartermasterApi } from "./actors.ts";
 
 const app = express();
 
@@ -30,9 +30,9 @@ const server = new DaprServer({
 // calls fail with "stream is not readable"), and only the routes that read a body get it below.
 
 // The input rules, the same in every language of the track. The routes check them before they
-// call an actor. JavaScript's "$" also matches before a trailing newline, so that is ruled out
-// separately to make the match cover the whole ID.
-const MAX_COUNT = 1000;
+// call an actor. MAX_COUNT comes from actors.ts, because the actors check the count too.
+// JavaScript's "$" also matches before a trailing newline, so that is ruled out separately to make
+// the match cover the whole ID.
 const validId = (id: string): boolean => /^[a-z0-9-]{1,32}$/.test(id) && !id.includes("\n");
 
 // A count is a whole number from 1 to 1000. A string such as "5" or a float such as 2.5 is not.

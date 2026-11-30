@@ -1,6 +1,8 @@
 package io.diagrid.university.actors.operations;
 
 import java.util.regex.Pattern;
+import org.springframework.http.InvalidMediaTypeException;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -10,6 +12,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Component
 class Validation {
 
+    // CargoHoldActor checks the count against it too.
     static final int MAX_COUNT = 1000;
 
     // Hold IDs are lowercase letters, digits and dashes, at most 32 characters. matches() needs
@@ -41,10 +44,10 @@ class Validation {
     // answer a bad body with its own 400 before the ID check ran. Jackson also coerces "5" and
     // 2.5 to the integer 5 and 2 when it binds a record, so the count is read as a JsonNode and
     // only a JSON integer is accepted. Any other body (malformed, "5", 2.5, missing) is refused.
-    AddCratesRequest requireValidRequest(String body) {
+    AddCratesRequest requireValidRequest(String contentType, String body) {
         JsonNode count;
         try {
-            count = jsonMapper.readTree(body).path("count");
+            count = jsonMapper.readTree(jsonBody(contentType, body)).path("count");
         } catch (RuntimeException e) {
             throw new InvalidInputException("INVALID_COUNT");
         }
@@ -59,10 +62,10 @@ class Validation {
     // the from ID, the to ID, the count, then from = to. A field that is missing or has the wrong
     // JSON type fails its own check, and a body that isn't a JSON object has no fields at all, so
     // it fails the first one (INVALID_ID).
-    TransferRequest requireValidTransfer(String body) {
+    TransferRequest requireValidTransfer(String contentType, String body) {
         JsonNode json;
         try {
-            json = jsonMapper.readTree(body);
+            json = jsonMapper.readTree(jsonBody(contentType, body));
         } catch (RuntimeException e) {
             json = null;
         }
@@ -90,5 +93,20 @@ class Validation {
     // Only a JSON string can be an ID: a number or a missing field is refused, not converted.
     private static boolean isValidId(JsonNode id) {
         return id != null && id.isString() && ID_PATTERN.matcher(id.stringValue()).matches();
+    }
+
+    // A body counts only when it is sent as JSON (Content-Type: application/json), the same as in
+    // the other languages of the track. Any other body, or none, is read as an empty body.
+    private static String jsonBody(String contentType, String body) {
+        if (contentType == null || body == null) {
+            return "";
+        }
+        try {
+            return MediaType.parseMediaType(contentType).equalsTypeAndSubtype(MediaType.APPLICATION_JSON)
+                    ? body
+                    : "";
+        } catch (InvalidMediaTypeException e) {
+            return "";
+        }
     }
 }
