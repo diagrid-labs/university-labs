@@ -26,9 +26,8 @@ const server = new DaprServer({
 });
 
 // The DaprServer constructor already added its own JSON body parser to `app`. express.json() must
-// come after it: it skips a body that is already read, whereas placed first it makes the actor
-// calls fail with "stream is not readable".
-app.use(express.json());
+// come after it (it skips a body that is already read, whereas placed first it makes the actor
+// calls fail with "stream is not readable"), and only the route that reads a body gets it below.
 
 // The input rules, the same in every language of the track. The routes check them before they
 // call an actor. JavaScript's "$" also matches before a trailing newline, so that is ruled out
@@ -45,19 +44,28 @@ const validCount = (count: unknown): count is number =>
 const holds = new ActorProxyBuilder<CargoHoldApi>(CargoHold, server.client);
 const hold = (id: string): CargoHoldApi => holds.build(new ActorId(id));
 
-app.post("/holds/:id/crates", async (req: Request<{ id: string }>, res: Response) => {
+// Only this route reads a body, so only this route parses JSON. The ID is checked first, as its own
+// step before express.json(), so a bad ID is reported as INVALID_ID even when the body is bad too.
+app.post(
+  "/holds/:id/crates",
+  (req: Request<{ id: string }>, res: Response, next: NextFunction) => {
+    if (!validId(req.params.id)) {
+      res.status(400).json({ error: "INVALID_ID" });
+      return;
+    }
+    next();
+  },
+  express.json(),
+  async (req: Request<{ id: string }>, res: Response) => {
   const { id } = req.params;
-  if (!validId(id)) {
-    res.status(400).json({ error: "INVALID_ID" });
-    return;
-  }
   const count: unknown = req.body?.count;
   if (!validCount(count)) {
     res.status(400).json({ error: "INVALID_COUNT" });
     return;
   }
   res.json({ holdId: id, crates: await hold(id).addCrates(count) });
-});
+  },
+);
 
 app.get("/holds/:id", async (req: Request<{ id: string }>, res: Response) => {
   const { id } = req.params;
@@ -70,11 +78,20 @@ app.get("/holds/:id", async (req: Request<{ id: string }>, res: Response) => {
 });
 
 // One error handler for every route: Express 5 passes errors thrown in async handlers here.
-// Errors Express raises itself, such as a malformed JSON body, carry a status and are a bad
-// request body. Anything else is a failed actor call and becomes the agreed 500.
-app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
-  if (err.status && err.status < 500) {
-    res.status(400).json({ error: "INVALID_COUNT" });
+// A body that express.json() cannot parse or accept (malformed JSON, too large) is a bad count
+// on the crates route. Anything else is a failed actor call and becomes the agreed 500.
+const isBodyError = (err: { type?: string }): boolean =>
+  err instanceof SyntaxError || (typeof err.type === "string" && err.type.startsWith("entity."));
+
+app.use((err: Error & { type?: string }, req: Request, res: Response, next: NextFunction) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+  // The SDK's own body parser runs before the route, so a bad body can arrive here before the
+  // route's ID check. Check the ID again so INVALID_ID still wins.
+  const crates = req.method === "POST" ? /^\/holds\/([^/]+)\/crates\/?$/.exec(req.path) : null;
+  if (isBodyError(err) && crates) {
+    res.status(400).json({ error: validId(crates[1]) ? "INVALID_COUNT" : "INVALID_ID" });
     return;
   }
   console.warn(`operations actor call failed: ${err.message}`);
