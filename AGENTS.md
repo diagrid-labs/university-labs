@@ -83,10 +83,10 @@ apps:
 
 ## Versions
 
-- **Dapr:** CLI and runtime 1.19.1. The workflow track uses runtime 1.19.2 (CLI stays 1.19.1) because its Instruqt track does.
+- **Dapr:** CLI and runtime 1.19.1. The workflow track uses runtime 1.19.2 (CLI stays 1.19.1) because its Instruqt track does, and the actors track uses the same versions as workflow.
 - **.NET:** SDK 10, with `net10.0` minimal APIs. Packages `Dapr.Client` / `Dapr.AspNetCore` / `Dapr.Messaging` / `Dapr.Workflow` 1.19.1.
 - **Python:** 3.12+ with [uv]. Each app has its own `pyproject.toml` and `uv.lock`. Pin the Dapr SDK exactly: `dapr==1.19.0`.
-- **Java:** 17 with Maven and Spring Boot 4.0.8. Use the `spring-boot-starter-webmvc` starter, plus `spring-boot-starter-restclient` when the app uses a `RestClient`. Jackson 3 (`tools.jackson.*`), `io.dapr:dapr-sdk` 1.19.0 (`io.dapr:dapr-sdk-workflows` 1.19.0 for workflows), and the package `io.diagrid.university.<track>.<app>`.
+- **Java:** 17 with Maven and Spring Boot 4.0.8. Use the `spring-boot-starter-webmvc` starter, plus `spring-boot-starter-restclient` when the app uses a `RestClient`. Jackson 3 (`tools.jackson.*`), `io.dapr:dapr-sdk` 1.19.0 (`io.dapr:dapr-sdk-workflows` 1.19.0 for workflows), and the package `io.diagrid.university.<track>.<app>`. Exception: the Java actors demos use `io.dapr.spring:dapr-spring-boot-starter` 1.19.1 instead of `dapr-sdk`, because its actor beans (`ActorRuntime`, `ActorClient`) need it.
 - **TypeScript:** Node.js 24 with npm. `@dapr/dapr` 3.19.0, Express 5.3.0, and `tsx` 4.23.15 to run the `.ts` files without a build step. `typescript`, `@types/node` and `@types/express` are dev dependencies, for type checking with `npx tsc`. Pin every version exactly in `package.json` and commit `package-lock.json`.
 - **Other packages:** pin exact versions, such as `cloudevents==2.2.0` and `CloudNative.CloudEvents` 2.9.0.
 
@@ -159,6 +159,7 @@ Write each language the way a developer of that language would, not as a transla
 - **Validate input the same way everywhere** (same rules, same limits). Exception: the workflow track deliberately keeps validation minimal (defaults for missing fields only). Use parameter placeholders such as `$1` in SQL, never string concatenation.
 - **Stateful demos start clean.** An app that writes to a store clears its own data on startup, so earlier runs, or other languages, don't leak in.
   - Exception: workflow demos don't purge on startup, because that would break Demo 1's restart lesson. The README's clean-up step and the smoke tests' EXIT trap handle leftover workflows.
+  - Exception: actors demos don't clear on startup either, because Dapr has no API to wipe actor state, and Demo 4's restart lesson needs the state and the reminder to survive. The track's clean start is `tests/actors/purge.sh`, run with the demo stopped; the README and the smoke tests use it.
 
 ## Verifying changes
 
