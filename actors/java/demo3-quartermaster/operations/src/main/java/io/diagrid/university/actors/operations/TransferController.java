@@ -2,7 +2,6 @@ package io.diagrid.university.actors.operations;
 
 import java.util.Objects;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -24,10 +23,9 @@ class TransferController {
     }
 
     // The body is a String and Validation parses it, so each field gets its own error and Spring's
-    // own 400 never leaks. The return type is Object: a TransferView or, for a refusal, an
-    // ApiErrors.ErrorBody with a 409.
+    // own 400 never leaks.
     @PostMapping("/transfers")
-    ResponseEntity<?> transfer(
+    TransferView transfer(
             @RequestHeader(value = HttpHeaders.CONTENT_TYPE, required = false) String contentType,
             @RequestBody(required = false) String body) {
         TransferRequest request = validation.requireValidTransfer(contentType, body);
@@ -37,13 +35,14 @@ class TransferController {
                 proxies.quartermaster(QUARTERMASTER_ID).transfer(request).block(),
                 "transfer returned no value");
         if (!result.ok()) {
-            // A refusal is a return value, not an exception, so it is a 409 and not the 500 of the
-            // error handler.
-            return ResponseEntity.status(409).body(new ApiErrors.ErrorBody(result.reason()));
+            // The quartermaster returned the refusal as a value: a business answer, not a failed
+            // call. Only here does it become an exception, which ApiErrors turns into a 409, not
+            // the 500 of a failed actor call.
+            throw new TransferRefusedException(result.reason());
         }
-        return ResponseEntity.ok(new TransferView(result.transfers(),
+        return new TransferView(result.transfers(),
                 new HoldView(request.from(), result.fromCrates()),
-                new HoldView(request.to(), result.toCrates())));
+                new HoldView(request.to(), result.toCrates()));
     }
 
     @GetMapping("/quartermaster")

@@ -1,5 +1,6 @@
 package io.diagrid.university.actors.operations;
 
+import java.util.Objects;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -41,10 +42,8 @@ class LifeSupportController {
     LifeSupportView getStatus(@PathVariable String deckId) {
         validation.requireValidId(deckId);
 
-        LifeSupportStatus status = proxies.deck(deckId).getStatus().block();
-        if (status == null) {
-            status = new LifeSupportStatus(0, 0);
-        }
+        LifeSupportStatus status = Objects.requireNonNull(
+                proxies.deck(deckId).getStatus().block(), "getStatus returned no value");
         return new LifeSupportView(deckId, status.airChecks(), status.scrubberCycles());
     }
 }

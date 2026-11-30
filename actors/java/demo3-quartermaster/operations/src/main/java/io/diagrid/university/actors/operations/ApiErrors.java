@@ -26,6 +26,14 @@ class ApiErrors {
         return new ErrorBody(e.code);
     }
 
+    // The quartermaster refused the transfer, such as INSUFFICIENT_CRATES. The reason is the
+    // error code.
+    @ExceptionHandler(TransferRefusedException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    ErrorBody transferRefused(TransferRefusedException e) {
+        return new ErrorBody(e.reason);
+    }
+
     // A failed actor call (the sidecar is down, the actor threw) surfaces as a DaprException.
     @ExceptionHandler(DaprException.class)
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
