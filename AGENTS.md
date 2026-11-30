@@ -15,6 +15,7 @@ Learners read this code, so clarity matters more than cleverness. Every demo mus
 | `dapr-101/` | The introductory track: service invocation and pub/sub per language, plus a sidecar-only state management lab |
 | `secrets/`, `pubsub/`, `bindings/` | Building-block deep-dive tracks, each in .NET, Python and Java |
 | `workflow/` | The Dapr Workflow 101 track, in .NET, Python, Java and TypeScript |
+| `actors/` | The Dapr Actors track, in .NET, Python, Java and TypeScript |
 | `workflow-aspire/` | Empty workspace for the Aspire track. Learners create `MeridianDiagnostics` here, so no code is committed |
 | `deepagents/`, `langgraph/`, `MAF/` | AI agent tracks: one app per framework, made durable with Dapr Workflow |
 | `tests/<track>/` | Smoke tests for the building-block tracks (`run-all.sh`, `smoke-demoN.sh`, `lib.sh`, and a script that starts the track's container) |
@@ -51,7 +52,7 @@ Learners read this code, so clarity matters more than cleverness. Every demo mus
 
 - **Folder names follow each language's conventions.** .NET uses PascalCase (`Demo1-CronTrigger/Engineering`). Python, Java and TypeScript use kebab-case (`demo1-cron-trigger/engineering`), and their app folder names are the app IDs.
 - **The languages match.** The same demo in each language has the same app IDs, app ports, Dapr HTTP ports, component names, endpoints, JSON contract (keys, key order, error bodies) and log lines. The README is written once for all of the track's languages, and the smoke tests assert on these values.
-- **Ports.** Each track has its own range, and one demo runs at a time. Pub/sub apps use 5101–5103 with Dapr HTTP ports 3510–3512. Bindings apps use 5201–5202 with 3520–3521. Workflow apps use 5301 with 3530 (and Dapr gRPC port 50330, which the workflow SDKs use). A new track takes the next block (54xx and 354x).
+- **Ports.** Each track has its own range, and one demo runs at a time. Pub/sub apps use 5101–5103 with Dapr HTTP ports 3510–3512. Bindings apps use 5201–5202 with 3520–3521. Workflow apps use 5301 with 3530 (and Dapr gRPC port 50330, which the workflow SDKs use). Actors apps use 5401 with 3540, Dapr gRPC 50340, and .NET's actor channel on 5402. A new track takes the next block (55xx and 355x).
 - **Components.** Components shared by every demo in a language go in `<lang>/resources/`. A demo's own components and subscriptions go in `<demo>/resources/`. Apps only use a component's name, such as `pubsub` or `ship-db`, and never the technology behind it. That keeps the swap-the-provider demos honest.
 - **A theme.** Each track tells a small story with fictional names, for example orders in pub/sub and a starship's engineering deck in bindings. Keep the names fictional. Don't use trademarked characters or ships.
 - **Order of work.** A new track starts with a spec in `docs/superpowers/specs/` and a plan in `docs/superpowers/plans/`. The README and smoke tests are part of the track, not extras.
@@ -82,10 +83,10 @@ apps:
 
 ## Versions
 
-- **Dapr:** CLI and runtime 1.19.1. The workflow track uses runtime 1.19.2 (CLI stays 1.19.1) because its Instruqt track does.
+- **Dapr:** CLI and runtime 1.19.1. The workflow track uses runtime 1.19.2 (CLI stays 1.19.1) because its Instruqt track does, and the actors track uses the same versions as workflow.
 - **.NET:** SDK 10, with `net10.0` minimal APIs. Packages `Dapr.Client` / `Dapr.AspNetCore` / `Dapr.Messaging` / `Dapr.Workflow` 1.19.1.
 - **Python:** 3.12+ with [uv]. Each app has its own `pyproject.toml` and `uv.lock`. Pin the Dapr SDK exactly: `dapr==1.19.0`.
-- **Java:** 17 with Maven and Spring Boot 4.0.8. Use the `spring-boot-starter-webmvc` starter, plus `spring-boot-starter-restclient` when the app uses a `RestClient`. Jackson 3 (`tools.jackson.*`), `io.dapr:dapr-sdk` 1.19.0 (`io.dapr:dapr-sdk-workflows` 1.19.0 for workflows), and the package `io.diagrid.university.<track>.<app>`.
+- **Java:** 17 with Maven and Spring Boot 4.0.8. Use the `spring-boot-starter-webmvc` starter, plus `spring-boot-starter-restclient` when the app uses a `RestClient`. Jackson 3 (`tools.jackson.*`), `io.dapr:dapr-sdk` 1.19.0 (`io.dapr:dapr-sdk-workflows` 1.19.0 for workflows), and the package `io.diagrid.university.<track>.<app>`. Exception: the Java actors demos use `io.dapr.spring:dapr-spring-boot-starter` 1.19.1 instead of `dapr-sdk`, because its actor beans (`ActorRuntime`, `ActorClient`) need it.
 - **TypeScript:** Node.js 24 with npm. `@dapr/dapr` 3.19.0, Express 5.3.0, and `tsx` 4.23.15 to run the `.ts` files without a build step. `typescript`, `@types/node` and `@types/express` are dev dependencies, for type checking with `npx tsc`. Pin every version exactly in `package.json` and commit `package-lock.json`.
 - **Other packages:** pin exact versions, such as `cloudevents==2.2.0` and `CloudNative.CloudEvents` 2.9.0.
 
@@ -94,6 +95,8 @@ apps:
 ## Idiomatic code per language
 
 Write each language the way a developer of that language would, not as a translation of another language. The behaviour must match across languages; the shape of the code doesn't have to. Use the current SDK APIs: the obsolete and deprecated invoke APIs were replaced on purpose (see `bindings/` Demo 4).
+
+- **Keep app folders flat.** Put an app's code files directly in its app folder, the same as `workflow/` and `bindings/`. Don't add subfolders or subpackages for code; the only exception is the Java Maven layout under `src/main/java/<package>`. Split code by file, not by folder. Name files, types and methods the way each language does: .NET PascalCase, one type per file; Python snake_case modules; Java one type per file in one package; TypeScript camelCase methods in a few modules such as `app.ts` and `actors.ts`. A learner moving between tracks then finds files in the same places.
 
 ### .NET
 
@@ -156,6 +159,7 @@ Write each language the way a developer of that language would, not as a transla
 - **Validate input the same way everywhere** (same rules, same limits). Exception: the workflow track deliberately keeps validation minimal (defaults for missing fields only). Use parameter placeholders such as `$1` in SQL, never string concatenation.
 - **Stateful demos start clean.** An app that writes to a store clears its own data on startup, so earlier runs, or other languages, don't leak in.
   - Exception: workflow demos don't purge on startup, because that would break Demo 1's restart lesson. The README's clean-up step and the smoke tests' EXIT trap handle leftover workflows.
+  - Exception: actors demos don't clear on startup either, because Dapr has no API to wipe actor state, and Demo 4's restart lesson needs the state and the reminder to survive. The track's clean start is `tests/actors/purge.sh`, run with the demo stopped; the README and the smoke tests use it.
 
 ## Verifying changes
 
