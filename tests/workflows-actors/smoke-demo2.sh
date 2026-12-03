@@ -98,6 +98,16 @@ wait_for_wf_status /rollouts rollout-002 COMPLETED 30
 assert_json '200 {"rolloutId":"rollout-002","status":"COMPLETED","output":{"version":"2.4","sensors":["node-a1","node-a2","node-a3"]}}' \
   "$(wf_get /rollouts rollout-002)" "rollout-002 defaults to version 2.4"
 
+# The same ID again while it still runs: the workflow engine refuses a second instance with a
+# running ID, and the app answers its WORKFLOW_ERROR body and logs the warning.
+start_wf /rollouts rolloutId '{"rolloutId":"rollout-004","version":"2.4"}'
+assert_eq "rollout-004" "$WF_ID" "rollout started with ID rollout-004"
+assert_json '500 {"error":"WORKFLOW_ERROR"}' "$(post_json $ENG_URL/rollouts '{"rolloutId":"rollout-004","version":"2.4"}')" \
+  "starting rollout-004 again while it runs is WORKFLOW_ERROR"
+wait_for_log "$ENG" engineering "engineering workflow call failed:" 10
+assert_last_log_is_warning "$ENG" engineering "engineering workflow call failed:" "the failed start is logged as a warning"
+wait_for_wf_status /rollouts rollout-004 COMPLETED 30
+
 # The exact body `{}` pins the default on both endpoints (the hub call takes about 9 s).
 HUB_DEFAULT="$(post_json $SENSOR_URL/hubs/hub-a/rollout '{}')"
 assert_eq "200" "${HUB_DEFAULT%% *}" "hub rollout with {} answers 200"
