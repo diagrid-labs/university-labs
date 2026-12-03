@@ -1,0 +1,10 @@
+[project]
+name = "sensor-grid"
+version = "0.1.0"
+description = "Keeps the readings of hull sensors and starts a repair when one runs hot"
+requires-python = ">=3.12"
+dependencies = [
+    "dapr[fastapi]==1.19.0",
+    "fastapi==0.165.0",
+    "uvicorn==0.54.0",
+]

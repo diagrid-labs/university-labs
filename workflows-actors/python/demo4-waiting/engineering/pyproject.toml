@@ -1,0 +1,10 @@
+[project]
+name = "engineering"
+version = "0.1.0"
+description = "Repairs hull sensors with a Dapr workflow that waits with a timer and an event"
+requires-python = ">=3.12"
+dependencies = [
+    "dapr==1.19.0",
+    "fastapi==0.165.0",
+    "uvicorn==0.54.0",
+]
