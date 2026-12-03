@@ -27,9 +27,21 @@ PREVIOUS_PROJECT=""
 # Pid of the background `diagrid project create`, so with_project can stop it on a signal.
 CREATE_PID=""
 
-# Output of a `diagrid project get` that could not answer, for the error message.
+# Output of a `diagrid project get` that could not answer, for the error message, and
+# whether that call was stopped because it hit its time limit rather than failing on its own.
 EXISTS_ERROR=""
-TIMEOUT_WARNED=""
+EXISTS_TIMED_OUT=""
+
+# Seconds a credential-sensitive diagrid call may run before it is stopped. The project
+# check is on the critical path of every run; the org lookup only decorates a failure
+# message, so it gets a short one.
+EXISTS_TIMEOUT=60
+ORG_TIMEOUT=10
+
+# Set by resolve_timeout_tool: the command that applies those limits (`timeout`, or
+# `gtimeout` from Homebrew coreutils), or empty when neither is installed.
+TIMEOUT_BIN=""
+TIMEOUT_RESOLVED=""
 
 die() {
   echo "FAIL: $*" >&2
@@ -81,28 +93,44 @@ require_keys() {
 # Prints the organization name from `diagrid whoami`, for error messages. Only called
 # once a login is known to exist; diagrid_guarded keeps it from hanging.
 diagrid_org() {
-  diagrid_guarded whoami 2>/dev/null \
+  diagrid_guarded "$ORG_TIMEOUT" whoami 2>/dev/null \
     | sed -n 's/^Organization: *\([^(]*[^( ]\).*/\1/p' | head -n 1
 }
 
+# Decides once which command bounds the credential-sensitive calls, and says so when there
+# is none. MUST be called from a plain statement, never inside `$(...)`: a command
+# substitution is a subshell, so the result and the "already warned" flag would be thrown
+# away and the warning would print again -- or, with the caller's stderr redirected into a
+# variable, not print at all. Callers invoke it before the first guarded call, so the
+# warning reaches the terminal before the unbounded wait it is warning about, not after.
+resolve_timeout_tool() {
+  [ -z "$TIMEOUT_RESOLVED" ] || return 0
+  TIMEOUT_RESOLVED=1
+  if command -v timeout >/dev/null 2>&1; then
+    TIMEOUT_BIN=timeout
+  elif command -v gtimeout >/dev/null 2>&1; then
+    TIMEOUT_BIN=gtimeout
+  else
+    TIMEOUT_BIN=""
+    echo "WARNING: neither timeout nor gtimeout is installed (brew install coreutils); a stale diagrid login would wait for a device-code login with no time limit" >&2
+  fi
+}
+
+# diagrid_guarded <seconds> <diagrid args...>
 # Runs a diagrid command that needs valid credentials without letting an expired login take
 # over the run. A stale login makes the CLI start a device-code login and wait for it.
 #   - stdin is closed.
 #   - BROWSER=/bin/false stops it opening a browser where it goes through xdg-open (Linux).
 #     The CLI uses the pkg/browser library and does not read BROWSER itself, so on Windows and
 #     macOS a browser may still open; the time limit is what bounds the wait there.
-#   - `timeout` (or `gtimeout`, from Homebrew coreutils) ends the wait after 60 s. With
-#     neither installed the call is unbounded: one warning is printed and it carries on.
+#   - the call is stopped after <seconds> when resolve_timeout_tool found a timeout command;
+#     with neither installed it runs unbounded and resolve_timeout_tool has already warned.
+# Exits 124 when the limit was hit, which is how a caller tells a limit from a CLI error.
 diagrid_guarded() {
-  local t=""
-  if command -v timeout >/dev/null 2>&1; then t=timeout
-  elif command -v gtimeout >/dev/null 2>&1; then t=gtimeout
-  elif [ -z "$TIMEOUT_WARNED" ]; then
-    TIMEOUT_WARNED=1
-    echo "WARNING: neither timeout nor gtimeout is installed (brew install coreutils); a stale diagrid login would wait for a device-code login with no time limit" >&2
-  fi
-  if [ -n "$t" ]; then
-    BROWSER=/bin/false "$t" 60 diagrid "$@" </dev/null
+  local secs="$1"
+  shift
+  if [ -n "$TIMEOUT_BIN" ]; then
+    BROWSER=/bin/false "$TIMEOUT_BIN" "$secs" diagrid "$@" </dev/null
   else
     BROWSER=/bin/false diagrid "$@" </dev/null
   fi
@@ -110,14 +138,20 @@ diagrid_guarded() {
 
 # True when `diagrid project get <name>` finds the project. Returns 2 when it cannot tell
 # (anything other than a clean "not found"), so callers never treat an outage as absence.
+# On a 2 it leaves the CLI's output in EXISTS_ERROR, and EXISTS_TIMED_OUT set when the call
+# was stopped at the limit instead of failing by itself.
 diagrid_project_exists() {
-  local out
-  if out="$(diagrid_guarded project get "$1" 2>&1)"; then
-    return 0
-  fi
+  local out rc=0
+  EXISTS_TIMED_OUT=""
+  out="$(diagrid_guarded "$EXISTS_TIMEOUT" project get "$1" 2>&1)" || rc=$?
+  [ "$rc" = 0 ] && return 0
   # The CLI's wording for a missing project: "Failed to get project: resource not found".
   printf '%s' "$out" | grep -q 'Failed to get project: resource not found' && return 1
   EXISTS_ERROR="$out"
+  # `timeout` exits 124 when it stopped the command.
+  if [ -n "$TIMEOUT_BIN" ] && [ "$rc" = 124 ]; then
+    EXISTS_TIMED_OUT=1
+  fi
   return 2
 }
 
@@ -130,16 +164,22 @@ diagrid_project_exists() {
 # DURABLE_AGENTS_PROJECT is set before the create: a create that is interrupted or times
 # out after the project exists still gets cleaned up by diagrid_project_delete.
 # Any other failed create exits 1 after echoing the CLI's output, with a message that names
-# the project cap as a likely cause without claiming it.
+# the project cap as a possible cause without claiming it.
 # There is no retry and no waiting: someone holding projects must read as that, not as
 # a broken test.
 diagrid_project_create() {
   local name="${CI_PROJECT_NAME:-ci-durable-agents-local-$$}" out tmp rc=0
+  # Before the first guarded call, and from a plain statement, so the no-timeout warning
+  # is on the terminal before the call it bounds rather than after it comes back.
+  resolve_timeout_tool
   diagrid_project_exists "$name" || rc=$?
   case "$rc" in
     0) die "project $name already exists; refusing to use or delete it" ;;
     1) ;;
     *) echo "$EXISTS_ERROR" >&2
+       if [ -n "$EXISTS_TIMED_OUT" ]; then
+         die "cannot tell whether project $name exists: diagrid project get was stopped after hitting the ${EXISTS_TIMEOUT}s limit. The text above is the CLI's; an expired login waits for a device-code login, so run diagrid login (or set DIAGRID_API_KEY)"
+       fi
        die "cannot tell whether project $name exists; if the output above mentions a login, it has expired: run diagrid login (or set DIAGRID_API_KEY)" ;;
   esac
   rc=0
@@ -159,14 +199,17 @@ diagrid_project_create() {
   [ "$rc" = 0 ] && return 0
   # The create was refused because the name is taken (someone else won a race, or the get
   # check was wrong): that project is not ours, so the trap must not delete it.
-  if printf '%s' "$out" | grep -Eiq 'already exists|conflict|duplicate'; then
+  # Only the CLI's confirmed wording counts (1.149.0: A project named "x" already exists).
+  # Matching likely-looking words as well would, on a false hit, clear DURABLE_AGENTS_PROJECT
+  # for a project this run really did create and leak it.
+  if printf '%s' "$out" | grep -qF "A project named \"$name\" already exists"; then
     DURABLE_AGENTS_PROJECT=""
     echo "$out" >&2
     die "project $name already exists (created by someone else); not deleting it"
   fi
   # Do not guess which failure it was: the CLI's own text is above. No retry, no waiting.
   echo "$out" >&2
-  die "diagrid project create $name failed (see the CLI output above). A common cause is that organization '$(diagrid_org)' is at its project cap; if so, someone is holding projects: delete some and run again. Not retrying."
+  die "diagrid project create $name failed (see the CLI output above). A possible cause is that organization '$(diagrid_org)' is at its project cap; if so, someone is holding projects: delete some and run again. Not retrying."
 }
 
 # Deletes exactly $DURABLE_AGENTS_PROJECT, the name diagrid_project_create made. No
