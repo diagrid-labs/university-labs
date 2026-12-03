@@ -26,6 +26,9 @@ app.UseExceptionHandler();
 // The three nodes of the hub, fixed like in sensor-grid.
 string[] sensors = ["node-a1", "node-a2", "node-a3"];
 
+// A rollout without a version installs 2.4.
+const string DefaultVersion = "2.4";
+
 app.MapPost("/rollouts", async Task<IResult> (RolloutStartRequest? request, DaprWorkflowClient workflowClient) =>
 {
     var rolloutId = string.IsNullOrEmpty(request?.RolloutId) ? $"rollout-{Guid.NewGuid().ToString("N")[..8]}" : request.RolloutId;
@@ -33,7 +36,8 @@ app.MapPost("/rollouts", async Task<IResult> (RolloutStartRequest? request, Dapr
     {
         return TypedResults.BadRequest(new ErrorBody("INVALID_ID"));
     }
-    if (!Validation.IsValidVersion(request?.Version))
+    var version = request?.Version ?? DefaultVersion;
+    if (!Validation.IsValidVersion(version))
     {
         return TypedResults.BadRequest(new ErrorBody("INVALID_VERSION"));
     }
@@ -41,7 +45,7 @@ app.MapPost("/rollouts", async Task<IResult> (RolloutStartRequest? request, Dapr
     // The rollout ID becomes the workflow instance ID. The call returns as soon as the sidecar
     // has scheduled the workflow; the workflow itself runs in the background.
     await workflowClient.ScheduleNewWorkflowAsync(nameof(FirmwareRolloutWorkflow), rolloutId,
-        new RolloutInput(rolloutId, request!.Version!, sensors));
+        new RolloutInput(rolloutId, version, sensors));
     return TypedResults.Json(new RolloutStarted(rolloutId), statusCode: StatusCodes.Status202Accepted);
 });
 

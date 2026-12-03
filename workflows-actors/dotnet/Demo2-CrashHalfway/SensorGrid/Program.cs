@@ -68,6 +68,9 @@ sensors.MapGet("/{sensorId}", async Task<Results<Ok<SensorView>, BadRequest<Erro
     return TypedResults.Ok(await sensor.GetStatus(cancellationToken));
 });
 
+// A rollout without a version installs 2.4.
+const string DefaultVersion = "2.4";
+
 var hubs = app.MapGroup("/hubs");
 
 // The call answers after the whole rollout, about 9 seconds: the hub installs the three nodes one
@@ -79,13 +82,14 @@ hubs.MapPost("/{hubId}/rollout", async Task<Results<Ok<RolloutResult>, BadReques
     {
         return TypedResults.BadRequest(new ErrorBody("INVALID_ID"));
     }
-    if (!Validation.IsValidVersion(request.Version))
+    var version = request.Version ?? DefaultVersion;
+    if (!Validation.IsValidVersion(version))
     {
         return TypedResults.BadRequest(new ErrorBody("INVALID_VERSION"));
     }
 
     var hub = proxies.Create<ISensorHub>(ActorId.Create(hubId), "SensorHub");
-    return TypedResults.Ok(await hub.RolloutFirmware(request.Version!, cancellationToken));
+    return TypedResults.Ok(await hub.RolloutFirmware(version, cancellationToken));
 });
 
 hubs.MapGet("/{hubId}", async Task<Results<Ok<HubView>, BadRequest<ErrorBody>>> (

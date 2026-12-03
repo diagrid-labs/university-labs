@@ -5,11 +5,12 @@ using System.Text.RegularExpressions;
 // The HTTP contract. The property order is the JSON key order.
 
 // Both fields are optional. A missing, null or empty rolloutId becomes rollout- plus 8 hex
-// characters, in the endpoint. A missing version is INVALID_VERSION.
+// characters, in the endpoint. A missing or null version is 2.4.
 record RolloutStartRequest(string? RolloutId, string? Version) : IBindableFromHttpContext<RolloutStartRequest>
 {
-    // A body that can't be read becomes a request without a version, so the endpoint answers
-    // INVALID_VERSION instead of ASP.NET's own 400.
+    // No body is a request without a version (the default). A body that can't be read, such as
+    // broken JSON or a version that is not a string, gets an empty version, so the endpoint
+    // answers INVALID_VERSION instead of ASP.NET's own 400.
     public static async ValueTask<RolloutStartRequest?> BindAsync(HttpContext context, ParameterInfo parameter)
     {
         if (!context.Request.HasJsonContentType())
@@ -23,7 +24,7 @@ record RolloutStartRequest(string? RolloutId, string? Version) : IBindableFromHt
         }
         catch (JsonException)
         {
-            return new RolloutStartRequest(null, null);
+            return new RolloutStartRequest(null, "");
         }
     }
 }

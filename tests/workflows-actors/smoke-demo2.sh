@@ -91,11 +91,21 @@ start_wf /rollouts rolloutId '{"rolloutId":"rollout-001","version":"2.4"}'
 assert_eq "rollout-001" "$WF_ID" "rollout-001 can be started again"
 wait_for_wf_status /rollouts rollout-001 COMPLETED 30
 
+# A rollout without a version installs 2.4 (a fresh ID, so the crash legs above are not disturbed).
+start_wf /rollouts rolloutId '{"rolloutId":"rollout-002"}'
+assert_eq "rollout-002" "$WF_ID" "rollout started with ID rollout-002 and no version"
+wait_for_wf_status /rollouts rollout-002 COMPLETED 30
+assert_json '200 {"rolloutId":"rollout-002","status":"COMPLETED","output":{"version":"2.4","sensors":["node-a1","node-a2","node-a3"]}}' \
+  "$(wf_get /rollouts rollout-002)" "rollout-002 defaults to version 2.4"
+
 # --- validation ---
 assert_json '400 {"error":"INVALID_VERSION"}' "$(post_json $SENSOR_URL/hubs/hub-a/rollout '{"version":"two"}')" "hub rollout: version two is INVALID_VERSION"
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $SENSOR_URL/hubs/Hub_A/rollout '{"version":"2.4"}')" "hub rollout: Hub_A is INVALID_ID"
 assert_json '400 {"error":"INVALID_ID"}' "$(get_json $SENSOR_URL/hubs/Hub_A)" "GET Hub_A is INVALID_ID"
 assert_json '400 {"error":"INVALID_VERSION"}' "$(post_json $ENG_URL/rollouts '{"rolloutId":"rollout-002","version":"two"}')" "rollouts: version two is INVALID_VERSION"
+assert_json '400 {"error":"INVALID_VERSION"}' "$(post_json $ENG_URL/rollouts '{"rolloutId":"rollout-003","version":""}')" "rollouts: an empty version is INVALID_VERSION"
+assert_json '400 {"error":"INVALID_VERSION"}' "$(post_json $ENG_URL/rollouts '{"rolloutId":"rollout-003","version":2.4}')" "rollouts: a numeric version is INVALID_VERSION"
+assert_json '400 {"error":"INVALID_VERSION"}' "$(post_json $SENSOR_URL/hubs/hub-a/rollout '{"version":""}')" "hub rollout: an empty version is INVALID_VERSION"
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/rollouts '{"rolloutId":"Rollout_2","version":"2.4"}')" "rollouts: Rollout_2 is INVALID_ID"
 assert_json '404 {"error":"ROLLOUT_NOT_FOUND"}' "$(wf_get /rollouts nope)" "unknown rollout"
 

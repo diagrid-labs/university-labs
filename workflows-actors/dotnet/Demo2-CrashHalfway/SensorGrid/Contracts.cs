@@ -33,11 +33,13 @@ public record ReadingRequest(double? HullTempC) : IBindableFromHttpContext<Readi
 // rollout installs another version.
 public record SensorView(string SensorId, double? LastReading, int Readings, string Firmware);
 
-// The body of POST /hubs/{hubId}/rollout. Version is null when it is missing.
+// The body of POST /hubs/{hubId}/rollout. Version is null when it is missing, and the endpoint
+// then rolls out 2.4.
 public record RolloutRequest(string? Version) : IBindableFromHttpContext<RolloutRequest>
 {
-    // Same idea as ReadingRequest: a body that can't be read becomes a request without a
-    // version, so the endpoint answers INVALID_VERSION instead of ASP.NET's own 400.
+    // No body is a request without a version (the default). A body that can't be read, such as
+    // broken JSON or a version that is not a string, gets an empty version, so the endpoint
+    // answers INVALID_VERSION instead of ASP.NET's own 400.
     public static async ValueTask<RolloutRequest?> BindAsync(HttpContext context, ParameterInfo parameter)
     {
         if (!context.Request.HasJsonContentType())
@@ -51,7 +53,7 @@ public record RolloutRequest(string? Version) : IBindableFromHttpContext<Rollout
         }
         catch (JsonException)
         {
-            return new RolloutRequest(Version: null);
+            return new RolloutRequest(Version: "");
         }
     }
 }
