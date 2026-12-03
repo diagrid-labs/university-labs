@@ -124,8 +124,10 @@ export class HullSensor extends AbstractActor implements HullSensorApi {
     await sleep(3000);
 
     // Saving the version it already has changes nothing, so a repeated install is harmless.
-    // The SDK saves the state when the method returns.
+    // setState only caches the value; the SDK would save it when the method returns. Save it
+    // now, so the log line below is only written once the version is stored.
     await this.getStateManager<string>().setState("firmware", version);
+    await this.getStateManager<string>().saveState();
 
     console.log(`sensor-grid HullSensor ${this.sensorId()} firmware ${version} installed`);
     return version;
