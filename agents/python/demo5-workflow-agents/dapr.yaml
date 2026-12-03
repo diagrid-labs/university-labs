@@ -1,0 +1,20 @@
+version: 1
+common:
+  resourcesPaths:
+    - ../resources
+apps:
+  - appID: triage-agent
+    appDirPath: ./triage-agent
+    appPort: 5501
+    daprHTTPPort: 3550
+    command: ["uv", "run", "python", "06_triage_agent.py"]
+  - appID: expert-agent
+    appDirPath: ./expert-agent
+    appPort: 5502
+    daprHTTPPort: 3551
+    command: ["uv", "run", "python", "06_expert_agent.py"]
+  # The workflow app starts the workflow and calls the two agents; nothing calls it.
+  - appID: workflow
+    appDirPath: ./workflow
+    daprHTTPPort: 3552
+    command: ["uv", "run", "python", "06_workflow_agents.py"]
