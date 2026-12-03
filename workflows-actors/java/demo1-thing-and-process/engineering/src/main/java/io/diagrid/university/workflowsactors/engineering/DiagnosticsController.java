@@ -3,6 +3,7 @@ package io.diagrid.university.workflowsactors.engineering;
 import io.dapr.workflows.client.DaprWorkflowClient;
 import io.dapr.workflows.client.WorkflowState;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,6 +16,10 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/diagnostics")
 class DiagnosticsController {
+
+    // Run and sensor IDs are lowercase letters, digits and dashes, at most 40 characters.
+    // matches() needs the whole string to match; "$" would also accept a trailing newline.
+    private static final Pattern ID_PATTERN = Pattern.compile("[a-z0-9-]{1,40}");
 
     // Both fields are optional. A missing, null or empty runId becomes diag- plus 8 hex
     // characters, and a missing sensorId becomes node-a1.
@@ -43,6 +48,8 @@ class DiagnosticsController {
         String runId = body.runId() != null && !body.runId().isEmpty()
                 ? body.runId()
                 : "diag-" + UUID.randomUUID().toString().substring(0, 8);
+        requireValidId(runId);
+        requireValidId(body.sensorId());
         // The run ID becomes the workflow instance ID. The call returns as soon as the sidecar
         // has scheduled the workflow; the workflow itself runs in the background.
         workflowClient.scheduleNewWorkflow("DiagnoseSensorWorkflow",
@@ -52,6 +59,7 @@ class DiagnosticsController {
 
     @GetMapping("/{runId}")
     DiagnosticsStatus getDiagnostics(@PathVariable String runId) {
+        requireValidId(runId);
         // The sidecar reads the workflow's state from the state store. For an unknown ID the Java
         // SDK returns an empty state, without an instance ID, rather than null.
         WorkflowState state = workflowClient.getWorkflowState(runId, true);
@@ -64,5 +72,11 @@ class DiagnosticsController {
             default -> state.getRuntimeStatus().name();
         };
         return new DiagnosticsStatus(runId, status, state.readOutputAs(Object.class));
+    }
+
+    private static void requireValidId(String id) {
+        if (!ID_PATTERN.matcher(id).matches()) {
+            throw new ApiErrors.InvalidIdException();
+        }
     }
 }

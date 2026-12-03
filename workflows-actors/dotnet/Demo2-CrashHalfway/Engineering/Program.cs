@@ -51,6 +51,10 @@ app.MapPost("/rollouts", async Task<IResult> (RolloutStartRequest? request, Dapr
 
 app.MapGet("/rollouts/{rolloutId}", async Task<IResult> (string rolloutId, DaprWorkflowClient workflowClient) =>
 {
+    if (!Validation.IsValidId(rolloutId))
+    {
+        return TypedResults.BadRequest(new ErrorBody("INVALID_ID"));
+    }
     // The sidecar reads the workflow's state from the state store.
     var state = await workflowClient.GetWorkflowStateAsync(rolloutId);
     if (!state.Exists)

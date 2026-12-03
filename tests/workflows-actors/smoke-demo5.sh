@@ -86,6 +86,8 @@ assert_json '400 {"error":"INVALID_ID"}' "$(post_json $SENSOR_URL/sensors/Node_A
 for body in '{"hullTempC":"95"}' '{}' '{"hullTempC":3000}'; do
   assert_json '400 {"error":"INVALID_READING"}' "$(post_json $SENSOR_URL/sensors/node-a2/readings "$body")" "$body is INVALID_READING"
 done
+assert_json '400 {"error":"INVALID_ID"}' "$(wf_get /repairs Repair_1)" "GET Repair_1 is INVALID_ID"
+assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/repairs/Repair_1/inspection '{}')" "inspection: Repair_1 is INVALID_ID"
 
 # --- a normal reading, and exactly the limit: nothing starts ---
 assert_json '200 {"sensorId":"node-a2","lastReading":41.5,"readings":1,"mode":"active","repairs":0}' \

@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -9,7 +10,7 @@ import grpc
 from dapr.ext.workflow.aio import DaprWorkflowClient
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic.alias_generators import to_camel
 
 from workflow import diagnose_sensor_workflow, wfr
@@ -44,6 +45,29 @@ class DiagnosticsStatus(CamelModel):
     output: Any
 
 
+# Run and sensor IDs are lowercase letters, digits and dashes, at most 40 characters. fullmatch
+# ends the match at the very end; "$" would also accept a trailing newline.
+ID_PATTERN = re.compile(r"[a-z0-9-]{1,40}")
+
+# An ID that never passes the check, for a body that can't be read.
+UNREADABLE = "!"
+
+
+# A body counts only when it is sent as JSON (Content-Type: application/json), the same as in the
+# other languages of the track. Any other body is treated as no body. A body that can't be read
+# (broken JSON, an ID that is not a string) gets IDs that never pass the check, so the endpoint
+# answers INVALID_ID instead of FastAPI's own 422.
+async def read_request(request: Request) -> DiagnosticsRequest:
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if media_type != "application/json":
+        return DiagnosticsRequest()
+    try:
+        body = await request.json()
+        return DiagnosticsRequest() if body is None else DiagnosticsRequest.model_validate(body)
+    except (ValueError, ValidationError):
+        return DiagnosticsRequest(run_id=UNREADABLE, sensor_id=UNREADABLE)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # The runtime opens a gRPC stream to the sidecar and runs the workflow and activity code
@@ -73,8 +97,8 @@ async def workflow_failed(_: Request, error: grpc.RpcError) -> JSONResponse:
     return JSONResponse({"error": "WORKFLOW_ERROR"}, status_code=500)
 
 
-# A run that doesn't exist (404). Endpoints raise it, and one handler turns it into the error
-# body, the same way as the gRPC handler above.
+# A run that doesn't exist (404) or a request that is refused (400). Endpoints raise it, and one
+# handler turns it into the error body, the same way as the gRPC handler above.
 class DiagnosticsError(Exception):
     def __init__(self, code: str, status_code: int):
         super().__init__(code)
@@ -88,9 +112,12 @@ async def diagnostics_error(_: Request, error: DiagnosticsError) -> JSONResponse
 
 
 @app.post("/diagnostics", status_code=202, response_model=DiagnosticsStarted)
-async def start_diagnostics(client: WorkflowClientDep, body: DiagnosticsRequest | None = None):
-    run_id = (body and body.run_id) or f"diag-{uuid.uuid4().hex[:8]}"
-    sensor_id = (body and body.sensor_id) or "node-a1"
+async def start_diagnostics(client: WorkflowClientDep, request: Request):
+    body = await read_request(request)
+    run_id = body.run_id or f"diag-{uuid.uuid4().hex[:8]}"
+    sensor_id = body.sensor_id or "node-a1"
+    if ID_PATTERN.fullmatch(run_id) is None or ID_PATTERN.fullmatch(sensor_id) is None:
+        raise DiagnosticsError("INVALID_ID", 400)
     # The run ID becomes the workflow instance ID. The call returns as soon as the sidecar has
     # scheduled the workflow; the workflow itself runs in the background.
     await client.schedule_new_workflow(
@@ -101,6 +128,8 @@ async def start_diagnostics(client: WorkflowClientDep, body: DiagnosticsRequest 
 
 @app.get("/diagnostics/{run_id}", response_model=DiagnosticsStatus)
 async def get_diagnostics(run_id: str, client: WorkflowClientDep) -> DiagnosticsStatus:
+    if ID_PATTERN.fullmatch(run_id) is None:
+        raise DiagnosticsError("INVALID_ID", 400)
     # The sidecar reads the workflow's state from the state store.
     state = await client.get_workflow_state(run_id)
     if state is None:

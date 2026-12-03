@@ -59,6 +59,10 @@ app.post("/rollouts", async (req: Request, res: Response) => {
 
 app.get("/rollouts/:rolloutId", async (req: Request<{ rolloutId: string }>, res: Response) => {
   const { rolloutId } = req.params;
+  if (!validId(rolloutId)) {
+    res.status(400).json({ error: "INVALID_ID" });
+    return;
+  }
   // The sidecar reads the workflow's state from the state store.
   const state = await workflowClient.getWorkflowState(rolloutId, true);
   if (!state) {

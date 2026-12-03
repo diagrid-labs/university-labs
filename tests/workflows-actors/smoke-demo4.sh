@@ -112,6 +112,8 @@ assert_json '404 {"error":"REPAIR_NOT_FOUND"}' "$(post_json $ENG_URL/repairs/nop
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/repairs '{"repairId":"Repair_2","sensorId":"node-a2"}')" "repair: Repair_2 is INVALID_ID"
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/repairs '{"repairId":"repair-002","sensorId":"Node_A2"}')" "repair: Node_A2 is INVALID_ID"
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/repairs '{"repairId":"repair-002"}')" "repair: a missing sensorId is INVALID_ID"
+assert_json '400 {"error":"INVALID_ID"}' "$(wf_get /repairs Repair_2)" "GET Repair_2 is INVALID_ID"
+assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/repairs/Repair_2/inspection '{}')" "inspection: Repair_2 is INVALID_ID"
 
 start_wf /repairs repairId '{"repairId":"repair-002","sensorId":"node-a2"}'
 assert_eq "repair-002" "$WF_ID" "repair started with ID repair-002"

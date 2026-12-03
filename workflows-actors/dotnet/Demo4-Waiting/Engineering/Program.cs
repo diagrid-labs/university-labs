@@ -37,6 +37,10 @@ app.MapPost("/repairs", async Task<IResult> (RepairStartRequest request, DaprWor
 
 app.MapGet("/repairs/{repairId}", async Task<IResult> (string repairId, DaprWorkflowClient workflowClient) =>
 {
+    if (!Validation.IsValidId(repairId))
+    {
+        return TypedResults.BadRequest(new ErrorBody("INVALID_ID"));
+    }
     // The sidecar reads the workflow's state from the state store.
     var state = await workflowClient.GetWorkflowStateAsync(repairId);
     if (!state.Exists)
@@ -49,6 +53,10 @@ app.MapGet("/repairs/{repairId}", async Task<IResult> (string repairId, DaprWork
 
 app.MapPost("/repairs/{repairId}/inspection", async Task<IResult> (string repairId, DaprWorkflowClient workflowClient) =>
 {
+    if (!Validation.IsValidId(repairId))
+    {
+        return TypedResults.BadRequest(new ErrorBody("INVALID_ID"));
+    }
     var state = await workflowClient.GetWorkflowStateAsync(repairId);
     if (!state.Exists)
     {

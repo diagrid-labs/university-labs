@@ -141,6 +141,8 @@ async def start_rollout(client: WorkflowClientDep, request: Request):
 
 @app.get("/rollouts/{rollout_id}", response_model=RolloutStatus)
 async def get_rollout(rollout_id: str, client: WorkflowClientDep) -> RolloutStatus:
+    if ID_PATTERN.fullmatch(rollout_id) is None:
+        raise RolloutError("INVALID_ID", 400)
     # The sidecar reads the workflow's state from the state store.
     state = await client.get_workflow_state(rollout_id)
     if state is None:

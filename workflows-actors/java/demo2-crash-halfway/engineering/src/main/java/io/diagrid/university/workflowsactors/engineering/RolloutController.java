@@ -60,6 +60,7 @@ class RolloutController {
 
     @GetMapping("/{rolloutId}")
     RolloutStatus getRollout(@PathVariable String rolloutId) {
+        validation.requireValidId(rolloutId);
         // The sidecar reads the workflow's state from the state store. For an unknown ID the Java
         // SDK returns an empty state, without an instance ID, rather than null.
         WorkflowState state = workflowClient.getWorkflowState(rolloutId, true);

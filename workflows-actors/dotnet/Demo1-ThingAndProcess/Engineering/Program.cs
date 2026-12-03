@@ -14,10 +14,14 @@ builder.Services.AddProblemDetails();
 var app = builder.Build();
 app.UseExceptionHandler();
 
-app.MapPost("/diagnostics", async (DiagnosticsRequest? request, DaprWorkflowClient workflowClient) =>
+app.MapPost("/diagnostics", async Task<IResult> (DiagnosticsRequest? request, DaprWorkflowClient workflowClient) =>
 {
     var runId = string.IsNullOrEmpty(request?.RunId) ? $"diag-{Guid.NewGuid().ToString("N")[..8]}" : request.RunId;
     var sensorId = string.IsNullOrEmpty(request?.SensorId) ? "node-a1" : request.SensorId;
+    if (!Validation.IsValidId(runId) || !Validation.IsValidId(sensorId))
+    {
+        return TypedResults.BadRequest(new ErrorBody("INVALID_ID"));
+    }
     // The run ID becomes the workflow instance ID. The call returns as soon as the sidecar has
     // scheduled the workflow; the workflow itself runs in the background.
     await workflowClient.ScheduleNewWorkflowAsync(nameof(DiagnoseSensorWorkflow), runId, new DiagnosticsInput(runId, sensorId));
@@ -26,11 +30,15 @@ app.MapPost("/diagnostics", async (DiagnosticsRequest? request, DaprWorkflowClie
 
 app.MapGet("/diagnostics/{runId}", async Task<IResult> (string runId, DaprWorkflowClient workflowClient) =>
 {
+    if (!Validation.IsValidId(runId))
+    {
+        return TypedResults.BadRequest(new ErrorBody("INVALID_ID"));
+    }
     // The sidecar reads the workflow's state from the state store.
     var state = await workflowClient.GetWorkflowStateAsync(runId);
     if (!state.Exists)
     {
-        return TypedResults.NotFound(new { error = "DIAGNOSTICS_NOT_FOUND" });
+        return TypedResults.NotFound(new ErrorBody("DIAGNOSTICS_NOT_FOUND"));
     }
     // In-between statuses show as RUNNING, so the learner only sees five statuses.
     var status = state.RuntimeStatus switch

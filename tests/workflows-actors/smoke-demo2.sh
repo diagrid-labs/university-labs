@@ -118,6 +118,7 @@ assert_json '400 {"error":"INVALID_VERSION"}' "$(post_json $ENG_URL/rollouts '{"
 assert_json '400 {"error":"INVALID_VERSION"}' "$(post_json $SENSOR_URL/hubs/hub-a/rollout '{"version":""}')" "hub rollout: an empty version is INVALID_VERSION"
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/rollouts '{"rolloutId":"Rollout_2","version":"2.4"}')" "rollouts: Rollout_2 is INVALID_ID"
 assert_json '404 {"error":"ROLLOUT_NOT_FOUND"}' "$(wf_get /rollouts nope)" "unknown rollout"
+assert_json '400 {"error":"INVALID_ID"}' "$(wf_get /rollouts Rollout_2)" "GET Rollout_2 is INVALID_ID"
 
 # The EXIT trap's work, done now so the result can be checked: clean up, stop, purge.
 finish

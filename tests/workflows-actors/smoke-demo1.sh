@@ -66,6 +66,10 @@ wait_for_log "$ENG" engineering "engineering diag-001 signal -42 dB" 10
 wait_for_log "$ENG" engineering "engineering diag-001 calibration drift 0.4" 10
 wait_for_log "$ENG" engineering "engineering diag-001 verdict PASS" 10
 assert_json '404 {"error":"DIAGNOSTICS_NOT_FOUND"}' "$(wf_get /diagnostics nope)" "unknown diagnostics run"
+assert_json '400 {"error":"INVALID_ID"}' "$(wf_get /diagnostics Diag_1)" "GET Diag_1 is INVALID_ID"
+assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/diagnostics '{"runId":"Diag_1"}')" "diagnostics: Diag_1 is INVALID_ID"
+assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/diagnostics '{"runId":"diag-002","sensorId":"Node_A1"}')" "diagnostics: Node_A1 is INVALID_ID"
+assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/diagnostics '{"runId":')" "diagnostics: a broken JSON body is INVALID_ID"
 
 # The thing outlives its activation; the process only leaves a record.
 wait_for_log "$SENSOR" sensor-grid "$SENSOR_DEACTIVATED" 60
