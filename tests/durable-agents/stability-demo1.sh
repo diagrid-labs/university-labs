@@ -35,6 +35,16 @@ esac
 case "$RUNS" in
   ''|*[!0-9]*) echo "usage: stability-demo1.sh <framework> [runs]" >&2; exit 2 ;;
 esac
+# Every run is a paid call to the model, so the count is bounded at both ends.
+# Zero would report 0/0, where clean == runs, and exit 0: a pass that measured
+# nothing is the worst thing this script could print.
+[ "$RUNS" -ge 1 ] || { echo "runs must be at least 1; 0 runs would report 0/0 and exit 0" >&2; exit 2; }
+MAX_RUNS="${STABILITY_MAX_RUNS:-50}"
+if [ "$RUNS" -gt "$MAX_RUNS" ]; then
+  echo "refusing $RUNS runs: the cap is $MAX_RUNS. Twenty is the number the spec asks for." >&2
+  echo "Raise it deliberately with STABILITY_MAX_RUNS=$RUNS if you really mean it." >&2
+  exit 2
+fi
 
 DEMO="$ROOT/durable-agents/$FRAMEWORK/demo1-damage-control"
 PORT=5601
@@ -51,6 +61,26 @@ LOG="$OUT/run.log"
 
 [ -d "$DEMO" ] || skip "no $FRAMEWORK demo 1 in the repo yet"
 
+# What this measurement was taken against, saved next to the answers. Without it a
+# fraction from another framework, or from next month, cannot be compared with this
+# one from the evidence alone. The commit is the authoritative record -- it pins the
+# whole app, prompt included -- and the model and temperature lines are a convenience
+# read straight out of the demo's app.py, so they say "unknown" rather than guess.
+write_context() {
+  local app="$DEMO/damage-control/app.py" model temperature
+  model="$(sed -n 's/^MODEL *= *"\(.*\)"/\1/p' "$app" 2>/dev/null | head -n 1)"
+  temperature="$(sed -n 's/.*temperature=\([0-9.]*\).*/\1/p' "$app" 2>/dev/null | head -n 1)"
+  {
+    echo "framework:   $FRAMEWORK"
+    echo "runs:        $RUNS"
+    echo "task:        $TASK"
+    echo "model:       ${model:-unknown}"
+    echo "temperature: ${temperature:-unknown}"
+    echo "commit:      $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    echo "taken:       $(date -u '+%Y-%m-%d %H:%M:%SZ')"
+  } >"$OUT/context.txt"
+}
+
 probe() {
   diagrid agent create "$AGENT" --wait >/dev/null 2>&1 \
     || die "diagrid agent create $AGENT failed in project $DURABLE_AGENTS_PROJECT"
@@ -58,7 +88,8 @@ probe() {
   # Clear the previous probe's answers by name, so a stale run-7.json can never be
   # read as part of this measurement.
   mkdir -p "$OUT"
-  rm -f "$OUT"/run-*.json "$OUT"/order-*.txt "$OUT"/code-*.txt "$LOG"
+  rm -f "$OUT"/run-*.json "$OUT"/order-*.txt "$OUT"/code-*.txt "$OUT/context.txt" "$LOG"
+  write_context
   start_agent "$DEMO" "$RUN_FILE" "$PORT" "$LOG"
   wait_for_log "Uvicorn running" "$BOOT_TIMEOUT"
   echo "app is up; running $RUNS agent runs"

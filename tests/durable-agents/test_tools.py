@@ -16,7 +16,7 @@ Run them with:
 from __future__ import annotations
 
 import pytest
-from conftest import import_app, names
+from conftest import discovered_app_dirs, import_app, names
 
 APP_DIRS: list[str] = [
     "langgraph/demo1-damage-control/damage-control",
@@ -73,3 +73,12 @@ def test_tool_names_are_identical_across_frameworks():
     # The parity rule: same three names, same order, in every app folder.
     assert all(names(d) == ["read_sensor_log", "check_power_routing", "order_repair"]
                for d in APP_DIRS)
+
+
+def test_app_dirs_covers_every_demo_app_in_the_repo():
+    # Without this, adding a framework's folders and forgetting this list leaves the
+    # whole suite passing while testing nothing about that framework -- the exact
+    # drift it exists to catch, hiding behind a green run. The list is still written
+    # by hand, so the order of the parametrized tests stays readable; this only
+    # refuses to let it fall behind the repo.
+    assert sorted(APP_DIRS) == sorted(discovered_app_dirs())

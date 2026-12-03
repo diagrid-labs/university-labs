@@ -21,6 +21,14 @@ AGENT_LOG=""
 start_agent() {
   local demo_dir="$1" run_file="$2" port="$3" log="$4"
   [ -d "$demo_dir" ] || die "demo dir $demo_dir does not exist"
+  # This function cds into the demo folder, so a relative log path would be written
+  # somewhere other than where the caller then waits and reads. That failure surfaces
+  # as "'Uvicorn running' did not appear in the run log within 300s", which points
+  # nowhere near the cause; say it now instead.
+  case "$log" in
+    /*|[A-Za-z]:[/\\]*) ;;
+    *) die "start_agent needs an absolute log path, got '$log'" ;;
+  esac
   DEMO_DIR="$demo_dir"
   DEMO_PORTS="$port"
   AGENT_LOG="$log"

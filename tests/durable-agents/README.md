@@ -91,4 +91,13 @@ cd tests/durable-agents && uv run python stability_report.py .stability/langgrap
 ```
 
 It also reports whether the model ever asked for more than one tool in a single turn, which
-is what demo 2's crash lesson rests on.
+is what demo 2's crash lesson rests on — **for LangGraph only**. That number is read out of
+LangGraph's response schema, so for CrewAI and Strands it prints `n/a` rather than `0` until
+someone teaches `stability_report.py` their shapes. An unparsed field and a measured zero
+look identical on the page, and zero is the answer you were hoping for.
+
+The clean-runs fraction has no such caveat: it comes from the HTTP status, the top-level
+`type` field and the order of the `TOOL` lines in the app's own log, which every framework
+produces identically.
+
+Runs are capped at 50. Pass `STABILITY_MAX_RUNS` to go higher, deliberately.
