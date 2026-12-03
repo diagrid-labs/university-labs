@@ -31,6 +31,19 @@ sweeper elsewhere removes stale CI projects.
 A smoke script that cannot run exits 75 after printing `SKIP: <reason>`. `run-all.sh` shows it
 as `SKIP` with the reason, not `PASS`. `project.sh --self-test` exits 0 on a skip.
 
+## The files
+
+| File | What it is |
+|---|---|
+| `lib.sh` | the harness: the throwaway project, the process tree and the ports |
+| `project.sh` | `--self-test`: create a project, check it, delete it, nothing else |
+| `run-all.sh` | runs every framework's `smoke-demo<N>.sh` and prints the summary |
+| `demo-lib.sh` | helpers shared by the demo scripts: starting a demo with `diagrid dev run`, reading its console log, and posting to `/agent/run` |
+| `smoke-demo<N>.sh` | one demo, end to end against a live project |
+| `stability-demo1.sh` | measures how often the agent calls the three tools once each, in order |
+| `stability_report.py` | turns what `stability-demo1.sh` recorded into the table and the fraction |
+| `test_tools.py`, `conftest.py` | the parity tests: every framework's `tools.py` held to one contract |
+
 ## Running
 
 ```bash
@@ -39,5 +52,43 @@ bash tests/durable-agents/run-all.sh                # every framework, demos 1 a
 bash tests/durable-agents/run-all.sh --framework langgraph
 ```
 
-`run-all.sh` skips a demo whose `smoke-demo<N>.sh` does not exist yet and says so.
-Smoke scripts take the framework as their first argument and source `lib.sh`.
+`run-all.sh` skips a demo whose `smoke-demo<N>.sh` does not exist yet and says so, and so does
+a smoke script whose framework has no demo folder yet. Smoke scripts take the framework as
+their first argument and source `lib.sh` and `demo-lib.sh`.
+
+The parity tests need neither a key nor a project, so they run in a fraction of a second:
+
+```bash
+cd tests/durable-agents && uv run pytest -v
+```
+
+## Measuring the tool sequence
+
+`stability-demo1.sh` answers "does the agent really call the three tools once each, in
+order?" with a number instead of a hope. It creates one project, starts the demo once, and
+posts the same fault report N times.
+
+```bash
+bash tests/durable-agents/stability-demo1.sh langgraph        # 20 runs, the default
+bash tests/durable-agents/stability-demo1.sh langgraph 1      # a quick check that it works
+```
+
+**`run-all.sh` does not run it**, on purpose: twenty live agent runs cost real money and
+about seven minutes. Run it by hand when a framework's demo 1 lands.
+
+**Each framework measures its own fraction.** The number does not transfer between them:
+the agent loop belongs to the framework, so CrewAI and Strands have to be measured rather
+than assume LangGraph's result. Record the fraction (`20/20`, `18/20`, whatever it is) in
+that framework's task report. Below 20, the fix is the system prompt in the demo's `app.py`
+— never the assertion.
+
+The probe keeps its evidence under `.stability/<framework>/` (git-ignored): one answer per
+run plus the run log, so a fraction can be checked rather than taken on trust. The summary
+re-runs over a finished probe without calling the model again:
+
+```bash
+cd tests/durable-agents && uv run python stability_report.py .stability/langgraph 20
+```
+
+It also reports whether the model ever asked for more than one tool in a single turn, which
+is what demo 2's crash lesson rests on.
