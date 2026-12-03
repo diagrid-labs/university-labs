@@ -208,3 +208,11 @@ Thumbs.db
 # workspace (ledger, briefs, review packages). Both are local scratch.
 .claude/worktrees/
 .superpowers/
+
+# Dapr workflows and actors track: build output, dependencies and `dapr run -f .` logs.
+workflows-actors/**/bin/
+workflows-actors/**/obj/
+workflows-actors/**/target/
+workflows-actors/**/node_modules/
+workflows-actors/**/.venv/
+workflows-actors/**/.dapr/

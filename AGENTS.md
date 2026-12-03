@@ -16,6 +16,7 @@ Learners read this code, so clarity matters more than cleverness. Every demo mus
 | `secrets/`, `pubsub/`, `bindings/` | Building-block deep-dive tracks, each in .NET, Python and Java |
 | `workflow/` | The Dapr Workflow 101 track, in .NET, Python, Java and TypeScript |
 | `actors/` | The Dapr Actors track, in .NET, Python, Java and TypeScript |
+| `workflows-actors/` | The Dapr Workflows and Actors track: five demos, each running a `sensor-grid` actors app and an `engineering` workflows app, in .NET, Python, Java and TypeScript |
 | `workflow-aspire/` | Empty workspace for the Aspire track. Learners create `MeridianDiagnostics` here, so no code is committed |
 | `deepagents/`, `langgraph/`, `MAF/` | AI agent tracks: one app per framework, made durable with Dapr Workflow |
 | `tests/<track>/` | Smoke tests for the building-block tracks (`run-all.sh`, `smoke-demoN.sh`, `lib.sh`, and a script that starts the track's container) |
@@ -52,7 +53,7 @@ Learners read this code, so clarity matters more than cleverness. Every demo mus
 
 - **Folder names follow each language's conventions.** .NET uses PascalCase (`Demo1-CronTrigger/Engineering`). Python, Java and TypeScript use kebab-case (`demo1-cron-trigger/engineering`), and their app folder names are the app IDs.
 - **The languages match.** The same demo in each language has the same app IDs, app ports, Dapr HTTP ports, component names, endpoints, JSON contract (keys, key order, error bodies) and log lines. The README is written once for all of the track's languages, and the smoke tests assert on these values.
-- **Ports.** Each track has its own range, and one demo runs at a time. Pub/sub apps use 5101–5103 with Dapr HTTP ports 3510–3512. Bindings apps use 5201–5202 with 3520–3521. Workflow apps use 5301 with 3530 (and Dapr gRPC port 50330, which the workflow SDKs use). Actors apps use 5401 with 3540, Dapr gRPC 50340, and .NET's actor channel on 5402. A new track takes the next block (55xx and 355x).
+- **Ports.** Each track has its own range, and one demo runs at a time. Pub/sub apps use 5101–5103 with Dapr HTTP ports 3510–3512. Bindings apps use 5201–5202 with 3520–3521. Workflow apps use 5301 with 3530 (and Dapr gRPC port 50330, which the workflow SDKs use). Actors apps use 5401 with 3540, Dapr gRPC 50340, and .NET's actor channel on 5402. Workflows and actors apps use 5601 (and 5602 in .NET) with 3560 and Dapr gRPC 50360 for `sensor-grid`, and share `engineering` 5301/3530/50330 with `workflow/`. A new track takes the next block (57xx and 357x).
 - **Components.** Components shared by every demo in a language go in `<lang>/resources/`. A demo's own components and subscriptions go in `<demo>/resources/`. Apps only use a component's name, such as `pubsub` or `ship-db`, and never the technology behind it. That keeps the swap-the-provider demos honest.
 - **A theme.** Each track tells a small story with fictional names, for example orders in pub/sub and a starship's engineering deck in bindings. Keep the names fictional. Don't use trademarked characters or ships.
 - **Order of work.** A new track starts with a spec in `docs/superpowers/specs/` and a plan in `docs/superpowers/plans/`. The README and smoke tests are part of the track, not extras.
