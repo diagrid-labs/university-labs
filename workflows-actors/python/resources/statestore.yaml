@@ -3,6 +3,8 @@ kind: Component
 metadata:
   # Actors keep their state in the actor state store. The app never uses this name: the
   # sidecar finds the store through actorStateStore below.
+  # Both apps need it: `sensor-grid` uses actors directly, and `engineering` runs workflows,
+  # which Dapr runs as actors internally. Both sidecars load this one component.
   name: statestore
 spec:
   type: state.redis
@@ -14,6 +16,7 @@ spec:
   - name: redisPassword
     value: ""
   # Actors need a state store marked as the actor state store. Dapr saves each actor's
-  # state there, under keys that start with the app ID (`sensor-grid||...`).
+  # state there, under keys that start with the app ID. You will see `sensor-grid||...` and
+  # `engineering||...` keys side by side.
   - name: actorStateStore
     value: "true"
