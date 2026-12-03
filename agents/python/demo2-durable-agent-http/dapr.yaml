@@ -1,0 +1,11 @@
+version: 1
+common:
+  # Shared components: the llm-provider, its secret store, and the agent state stores.
+  resourcesPaths:
+    - ../resources
+apps:
+  - appID: durable-agent
+    appDirPath: ./durable-agent
+    appPort: 5501
+    daprHTTPPort: 3550
+    command: ["uv", "run", "python", "03_durable_agent_http.py"]

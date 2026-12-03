@@ -10,6 +10,9 @@ The code is adapted from the [`quickstarts`](https://github.com/dapr/dapr-agents
 
 - one folder per demo, each with its own `pyproject.toml` (`dapr-agents==1.1.1` from PyPI) and `uv.lock`
 - a `dapr.yaml` per demo, with the ports below
+- ports changed from the upstream defaults (`AgentRunner.serve(port=5501)` in demo 2, 5501 and 5502 in demo 5)
+- demos 4 and 5 list `python-dotenv` in their `pyproject.toml`, because their scripts import it
+- demo 5: each agent gets its own registry team (`team_name="triage"` and `team_name="expert"`). Without it, every agent loads the other registered agents as tools, so the triage and expert agents call each other and the demo can loop until its 120 s timeout
 - the `llm-provider` component uses OpenAI (`gpt-4.1-mini`), with the key read from a secret store
 
 ## Prerequisites
@@ -35,19 +38,27 @@ Dapr resolves the `secretsFile` path from each app's folder (`demoN-x/<app-id>/`
 
 ## Ports
 
-Every demo uses the same ports, so run one demo at a time:
+Run one demo at a time, because they share the ports:
 
-| App | App port | Dapr HTTP port |
-|---|---|---|
-| `llm-client`, `durable-agent`, `durable-agent-subscriber`, `workflow-llms`, `triage-agent` (first app of a demo) | 5501 (only the HTTP agents) | 3550 |
-| `expert-agent` (demo 5) | 5502 | 3551 |
-| `workflow` (demo 5) | none | 3552 |
+| Demo | App ID | App port | Dapr HTTP port |
+|---|---|---|---|
+| 1 | `llm-client` | none | 3550 |
+| 2 | `durable-agent` | 5501 | 3550 |
+| 3 | `durable-agent-subscriber` | none (streaming subscription) | 3550 |
+| 4 | `workflow-llms` | none | 3550 |
+| 5 | `triage-agent` | 5501 | 3550 |
+| 5 | `expert-agent` | 5502 | 3551 |
+| 5 | `workflow` | none | 3552 |
 
 ## Demos
 
 | Demo | Folder | App ID |
 |---|---|---|
 | 1. LLM client | `python/demo1-llm-client` | `llm-client` |
+| 2. Durable agent over HTTP | `python/demo2-durable-agent-http` | `durable-agent` |
+| 3. Durable agent over pub/sub | `python/demo3-durable-agent-pubsub` | `durable-agent-subscriber` |
+| 4. Workflow with LLM calls | `python/demo4-workflow-llm` | `workflow-llms` |
+| 5. Workflow with agents | `python/demo5-workflow-agents` | `triage-agent`, `expert-agent`, `workflow` |
 
 ## Clean start
 
@@ -75,6 +86,77 @@ The app prints one line, then exits. The sidecar keeps running until you press C
 ```
 
 The wording varies, because the demo has no tools. The `Response:` prefix is what the smoke test checks.
+
+## Demo 2: durable agent over HTTP
+
+A `DurableAgent` with one tool (`slow_weather_func`, which sleeps 5 seconds) served over HTTP by `AgentRunner.serve`. Each task runs as a Dapr workflow, so it survives a restart.
+
+```bash
+cd agents/python/demo2-durable-agent-http
+dapr run -f .
+```
+
+In a second terminal, start a task and read its status with the `instance_id` that comes back:
+
+```bash
+curl -s -X POST localhost:5501/agent/run -H 'Content-Type: application/json' \
+  -d '{"task": "What is the weather in London?"}'
+curl -s localhost:5501/agent/instances/<instance_id>
+```
+
+What to look for: the `dapr run` window shows `Function name: slow_weather_func`, the tool result, then the answer. The status reaches `"runtime_status": "COMPLETED"` after about 10 seconds. The workflow is `dapr.agents.WeatherAgent.workflow`.
+
+To see the durability, start a task, press Ctrl+C right after `Function name: slow_weather_func` appears, then run `dapr run -f .` again. The same instance finishes without a new request. The log starts at `slow_weather_func(tool)`, because the first LLM call is not repeated.
+
+## Demo 3: durable agent over pub/sub
+
+The same agent, started by a message on the `weather.requests` topic instead of an HTTP call. The app uses a streaming subscription, so it has no app port.
+
+```bash
+cd agents/python/demo3-durable-agent-pubsub
+dapr run -f .
+```
+
+In a second terminal, publish a task:
+
+```bash
+dapr publish --publish-app-id durable-agent-subscriber --pubsub agent-pubsub \
+  --topic weather.requests --data '{"task": "What is the weather in London?"}'
+```
+
+What to look for: the log shows `on-behalf-of durable-agent-subscriber(user):`, the `slow_weather_func` call and the answer, within about 10 seconds.
+
+## Demo 4: workflow with LLM calls
+
+A plain Dapr workflow, `analyze_topic`, with two activities (`create_outline` and `write_blog`) that each call the LLM.
+
+```bash
+cd agents/python/demo4-workflow-llm
+dapr run -f .
+```
+
+What to look for: `Workflow started: <id>`, `Outline:` (printed twice, because the workflow body replays), then `Final Blog Post:` after about 15 seconds. The text is the raw `LLMChatResponse`, not plain prose. The app then exits and the sidecar keeps running until Ctrl+C.
+
+## Demo 5: workflow with agents
+
+The `support_workflow` calls two durable agents as child workflows: `triage_agent` (with a `get_customer_info` tool) and `expert_agent`. Three apps start from one `dapr.yaml`.
+
+```bash
+cd agents/python/demo5-workflow-agents
+dapr run -f .
+```
+
+What to look for: `Workflow started: <id>` and `Function name: get_customer_info` from the triage agent, then `Triage result:` and `Recommendation:` from the `workflow` app, and `Final Recommendation:` after about 20 seconds. The Dapr Dev Dashboard lists the parent and exactly two child workflows.
+
+If you interrupt this demo or it times out, unfinished (`RUNNING`) agent workflows resume the next time the apps start and can disturb the next run. Run the clean start below, then purge them while the apps are running:
+
+```bash
+for app in triage-agent expert-agent workflow; do
+  for id in $(dapr workflow list -a "$app" -s RUNNING -o ids); do
+    dapr workflow purge -a "$app" "$id" --force
+  done
+done
+```
 
 ## Smoke tests
 

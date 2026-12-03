@@ -211,3 +211,53 @@ assert_eq() {
   [ "$1" = "$2" ] || die "$3 (expected '$1', got '$2')"
   echo "PASS: $3"
 }
+
+# wait_for_http <url> [timeout]
+# Waits until the URL answers with a 2xx status.
+wait_for_http() {
+  local url="$1" timeout="${2:-90}" i=0 status
+  while [ "$i" -lt "$timeout" ]; do
+    status="$(curl -s -o /dev/null -w '%{http_code}' "$url" 2>/dev/null)"
+    case "$status" in 2??) return 0 ;; esac
+    if [ -n "$DEMO_PID" ] && ! kill -0 "$DEMO_PID" 2>/dev/null; then
+      demo_log_tail
+      die "dapr run exited before $url answered"
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  demo_log_tail
+  die "$url did not answer after ${timeout}s"
+}
+
+# start_agent_run <port> <task>
+# POSTs a task to an AgentRunner.serve app and prints the instance id.
+start_agent_run() {
+  local out id
+  out="$(curl -s -X POST "http://localhost:$1/agent/run" -H 'Content-Type: application/json' -d "{\"task\": \"$2\"}")"
+  id="$(printf '%s' "$out" | sed -n 's/.*"instance_id" *: *"\([^"]*\)".*/\1/p')"
+  [ -n "$id" ] || die "POST /agent/run returned no instance_id (got: $out)"
+  echo "$id"
+}
+
+# wait_for_completed <port> <instance-id> [timeout]
+wait_for_completed() {
+  local port="$1" id="$2" timeout="${3:-120}" i=0 out
+  while [ "$i" -lt "$timeout" ]; do
+    out="$(curl -s "http://localhost:$port/agent/instances/$id")"
+    if printf '%s' "$out" | grep -Eq '"runtime_status" *: *"COMPLETED"'; then
+      return 0
+    fi
+    sleep 1
+    i=$((i + 1))
+  done
+  demo_log_tail
+  die "instance $id did not reach COMPLETED after ${timeout}s"
+}
+
+# log_has <app-dir> <app> <text>: succeeds when the newest app log contains the text.
+log_has() {
+  local log
+  log="$(app_log "$1" "$2")"
+  [ -n "$log" ] && grep -qF -- "$3" "$log"
+}
