@@ -4,10 +4,10 @@ import io.dapr.workflows.Workflow;
 import io.dapr.workflows.WorkflowStub;
 
 // A workflow with a single step: store one reading. It is as small as a workflow gets, and it
-// still writes everything that makes a workflow durable. Dapr saves the workflow's metadata and
-// custom status, and one history event for each thing that happened (started, activity
-// scheduled, activity completed, completed): 8 keys in the state store for one reading. They
-// stay there until the workflow is purged.
+// still writes everything that makes a workflow durable: its metadata, its custom status and six
+// history events (the start, the activity scheduled, the activity completed, the completion, and
+// a marker each time the workflow code ran). That is 8 keys in the state store for one reading,
+// and they stay there until the workflow is purged.
 public class RecordReadingWorkflow implements Workflow {
 
     // The input of the workflow.

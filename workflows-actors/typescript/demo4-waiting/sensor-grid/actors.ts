@@ -78,6 +78,9 @@ export class HullRepair extends AbstractActor implements HullRepairApi {
       await this.cureComplete();
     } else if (name === "InspectionTimeout") {
       await this.inspectionTimeout();
+    } else {
+      // A reminder this state machine doesn't know, for example one left from older code.
+      console.warn(`sensor-grid ${this.repairId()} unknown reminder ${name}`);
     }
   }
 

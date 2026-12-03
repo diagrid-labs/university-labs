@@ -90,6 +90,9 @@ class HullRepair(Actor, HullRepairInterface, Remindable):
             await self._cure_complete()
         elif name == "InspectionTimeout":
             await self._inspection_timeout()
+        else:
+            # A reminder this state machine doesn't know, for example one left from older code.
+            log.warning("sensor-grid %s unknown reminder %s", self.id, name)
 
     # CureComplete fires 10 seconds after start.
     async def _cure_complete(self) -> None:

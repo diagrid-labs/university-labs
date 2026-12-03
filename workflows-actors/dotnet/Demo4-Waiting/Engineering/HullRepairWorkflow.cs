@@ -10,7 +10,9 @@ using Microsoft.Extensions.Logging;
 class HullRepairWorkflow : Workflow<RepairInput, RepairOutput>
 {
     // How long the workflow waits for the inspection. Both apps read INSPECTION_TIMEOUT_SECONDS
-    // (the smoke test sets 5), and the default is 300 seconds. It is read once when the app starts.
+    // (the smoke test sets 5), and the default is 300 seconds. It is read once when the app starts,
+    // not in the workflow code: Dapr replays that code, and a value read there could change between
+    // a run and its replay.
     private static readonly TimeSpan InspectionWait = TimeSpan.FromSeconds(
         int.TryParse(Environment.GetEnvironmentVariable("INSPECTION_TIMEOUT_SECONDS"), out var seconds) && seconds > 0 ? seconds : 300);
 

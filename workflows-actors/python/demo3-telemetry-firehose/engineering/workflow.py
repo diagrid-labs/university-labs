@@ -8,8 +8,9 @@ wfr = wf.WorkflowRuntime()
 
 
 # One workflow per reading, with a single step. Every yield is a checkpoint, and every workflow
-# keeps its history in the state store until it is purged: that is what the burst in app.py
-# piles up. Because Dapr replays this function from the top, it must be deterministic.
+# keeps its history in the state store until it is purged: its metadata, its custom status and six
+# history events, 8 keys per reading. That is what the burst in app.py piles up. Because Dapr
+# replays this function from the top, it must be deterministic.
 @wfr.workflow(name="RecordReadingWorkflow")
 def record_reading_workflow(ctx: wf.DaprWorkflowContext, reading: dict):
     yield ctx.call_activity(store_reading_activity, input=reading)

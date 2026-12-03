@@ -34,9 +34,9 @@ public class SensorHubActor extends AbstractActor implements SensorHub {
         // is returned, never blocked on: the SDK subscribes to it.
         return Flux.fromIterable(NODES)
                 .concatMap(node -> proxies.sensor(node).installFirmware(version))
-                .then(Mono.defer(this::countRollout))
                 // The hub counts its finished rollouts in its own state. A crash before this
                 // step leaves no trace of the rollout at all.
+                .then(Mono.defer(this::countRollout))
                 .then(Mono.defer(this::readFirmware))
                 .map(sensors -> new RolloutResult(getId().toString(), version, sensors));
     }

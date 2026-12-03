@@ -94,7 +94,8 @@ public class HullRepairActor extends AbstractActor implements HullRepair, Remind
         return switch (reminderName) {
             case CURE_COMPLETE -> cureComplete();
             case INSPECTION_TIMEOUT -> inspectionTimeout();
-            default -> Mono.empty();
+            // A reminder this state machine doesn't know, for example one left from older code.
+            default -> Mono.fromRunnable(() -> log.warn("sensor-grid {} unknown reminder {}", getId(), reminderName));
         };
     }
 

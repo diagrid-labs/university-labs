@@ -22,7 +22,9 @@ interface RepairOutput {
 }
 
 // How long the workflow waits for the inspection. Both apps read INSPECTION_TIMEOUT_SECONDS (the
-// smoke test sets 5), and the default is 300 seconds. It is read once when the app starts.
+// smoke test sets 5), and the default is 300 seconds. It is read once when the app starts, not in
+// the workflow code: Dapr replays that code, and a value read there could change between a run and
+// its replay.
 const inspectionSeconds = (): number => {
   const value = process.env.INSPECTION_TIMEOUT_SECONDS ?? "";
   return /^[0-9]+$/.test(value) && Number(value) > 0 ? Number(value) : 300;
@@ -65,7 +67,8 @@ export async function* hullRepairWorkflow(
   ctx.setCustomStatus("AWAITING_INSPECTION");
   // Waits for the external event InspectionPassed or for the timeout timer, whichever comes
   // first. An event that came in during the cure is kept by Dapr, and the yield below returns at
-  // once.
+  // once. The one that loses is not cancelled: when the event wins, the timer stays pending, and
+  // when it fires later nothing waits for it, so the workflow ignores it.
   const inspection = ctx.waitForExternalEvent("InspectionPassed");
   const timeout = ctx.createTimer(INSPECTION_WAIT_SECONDS);
   const winner = yield ctx.whenAny([inspection, timeout]);

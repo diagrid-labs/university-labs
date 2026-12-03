@@ -33,7 +33,9 @@ public class HullRepairWorkflow implements Workflow {
     }
 
     // How long the workflow waits for the inspection. Both apps read INSPECTION_TIMEOUT_SECONDS
-    // (the smoke test sets 5), and the default is 300 seconds. It is read once when the app starts.
+    // (the smoke test sets 5), and the default is 300 seconds. It is read once when the app starts,
+    // not in the workflow code: Dapr replays that code, and a value read there could change between
+    // a run and its replay.
     private static final Duration INSPECTION_WAIT = Duration.ofSeconds(inspectionTimeoutSeconds());
 
     private static long inspectionTimeoutSeconds() {
