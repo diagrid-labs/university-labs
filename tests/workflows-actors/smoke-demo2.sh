@@ -98,6 +98,16 @@ wait_for_wf_status /rollouts rollout-002 COMPLETED 30
 assert_json '200 {"rolloutId":"rollout-002","status":"COMPLETED","output":{"version":"2.4","sensors":["node-a1","node-a2","node-a3"]}}' \
   "$(wf_get /rollouts rollout-002)" "rollout-002 defaults to version 2.4"
 
+# The exact body `{}` pins the default on both endpoints (the hub call takes about 9 s).
+HUB_DEFAULT="$(post_json $SENSOR_URL/hubs/hub-a/rollout '{}')"
+assert_eq "200" "${HUB_DEFAULT%% *}" "hub rollout with {} answers 200"
+assert_eq "2.4" "$(echo "${HUB_DEFAULT#* }" | jq -r '.version')" "hub rollout with {} completes at version 2.4"
+start_wf /rollouts rolloutId '{}'
+case "$WF_ID" in rollout-*) echo "PASS: rollouts with {} got the generated ID $WF_ID" ;; *) die "rollouts with {} got ID '$WF_ID', expected rollout-*" ;; esac
+wait_for_wf_status /rollouts "$WF_ID" COMPLETED 30
+assert_json "200 {\"rolloutId\":\"$WF_ID\",\"status\":\"COMPLETED\",\"output\":{\"version\":\"2.4\",\"sensors\":[\"node-a1\",\"node-a2\",\"node-a3\"]}}" \
+  "$(wf_get /rollouts "$WF_ID")" "rollouts with {} defaults to version 2.4"
+
 # --- validation ---
 assert_json '400 {"error":"INVALID_VERSION"}' "$(post_json $SENSOR_URL/hubs/hub-a/rollout '{"version":"two"}')" "hub rollout: version two is INVALID_VERSION"
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $SENSOR_URL/hubs/Hub_A/rollout '{"version":"2.4"}')" "hub rollout: Hub_A is INVALID_ID"
