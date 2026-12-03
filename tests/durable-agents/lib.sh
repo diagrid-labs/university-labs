@@ -27,6 +27,9 @@ PREVIOUS_PROJECT=""
 # Pid of the background `diagrid project create`, so with_project can stop it on a signal.
 CREATE_PID=""
 
+# Output of a `diagrid project get` that could not answer, for the error message.
+EXISTS_ERROR=""
+
 die() {
   echo "FAIL: $*" >&2
   exit 1
@@ -85,10 +88,13 @@ diagrid_org() {
 # (anything other than a clean "not found"), so callers never treat an outage as absence.
 diagrid_project_exists() {
   local out
-  if out="$(diagrid project get "$1" 2>&1)"; then
+  # The timeout stops a stored login that has expired from waiting on a device-code login.
+  if out="$(timeout 60 diagrid project get "$1" </dev/null 2>&1)"; then
     return 0
   fi
-  printf '%s' "$out" | grep -qi 'not found' && return 1
+  # The CLI's wording for a missing project: "Failed to get project: resource not found".
+  printf '%s' "$out" | grep -q 'Failed to get project: resource not found' && return 1
+  EXISTS_ERROR="$out"
   return 2
 }
 
@@ -109,7 +115,8 @@ diagrid_project_create() {
   case "$rc" in
     0) die "project $name already exists; refusing to use or delete it" ;;
     1) ;;
-    *) die "cannot tell whether project $name exists (diagrid project get failed)" ;;
+    *) echo "$EXISTS_ERROR" >&2
+       die "cannot tell whether project $name exists; if the output above mentions a login, it has expired: run diagrid login (or set DIAGRID_API_KEY)" ;;
   esac
   rc=0
   # The default project is the row `diagrid project list` marks with a leading "*".
@@ -126,6 +133,13 @@ diagrid_project_create() {
   out="$(cat "$tmp")"
   rm -f "$tmp"
   [ "$rc" = 0 ] && return 0
+  # The create was refused because the name is taken (someone else won a race, or the get
+  # check was wrong): that project is not ours, so the trap must not delete it.
+  if printf '%s' "$out" | grep -Eiq 'already exists|conflict|duplicate'; then
+    DURABLE_AGENTS_PROJECT=""
+    echo "$out" >&2
+    die "project $name already exists (created by someone else); not deleting it"
+  fi
   if printf '%s' "$out" | grep -Eiq 'quota|limit|maximum|exceed|too many'; then
     echo "$out" >&2
     die "organization '$(diagrid_org)' is at its project cap, so '$name' was not created; someone is holding projects, delete some and run again (not a test failure)"
