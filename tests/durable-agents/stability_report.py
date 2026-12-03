@@ -35,8 +35,10 @@ import pathlib
 import sys
 
 EXPECTED_ORDER = "123"
-# ASCII on purpose: this prints to a Windows console, where an em dash arrives as a
-# replacement character and the line stops looking like a deliberate answer.
+# Keep the ASCII hyphen in this string: do not change it to an em dash. This prints to
+# a Windows console, where an em dash arrives as a replacement character, and a line
+# that looks like mojibake stops reading as a deliberate answer -- which is the whole
+# point of saying n/a instead of 0.
 NOT_MEASURED = "n/a - no messages parsed (this field is LangGraph-shaped)"
 
 
@@ -81,16 +83,27 @@ def main() -> int:
             try:
                 body = json.loads(body_text)
             except json.JSONDecodeError:
-                body = {}
+                body = None
                 status = "unparseable"
-            if body:
-                status = body.get("type", "no type")
-                for message in (body.get("output") or {}).get("messages") or []:
-                    if message.get("type") == "ai":
-                        calls = message.get("tool_calls") or []
-                        if calls:
-                            turns += 1
-                            max_calls = max(max_calls, len(calls))
+            # Everything below is typed defensively on purpose. Only the LangGraph
+            # shape is known; another framework may answer with `output` as a plain
+            # string, or with messages that are not dicts, and a crash here would
+            # take the clean-runs fraction down with it -- and that half is
+            # framework-independent and worth having. An unknown shape should fall
+            # through to the n/a path with its fraction intact, not blow up.
+            if isinstance(body, dict):
+                status = str(body.get("type", "no type"))
+                output = body.get("output")
+                messages = output.get("messages") if isinstance(output, dict) else None
+                for message in messages if isinstance(messages, list) else []:
+                    if not isinstance(message, dict) or message.get("type") != "ai":
+                        continue
+                    calls = message.get("tool_calls")
+                    if isinstance(calls, list) and calls:
+                        turns += 1
+                        max_calls = max(max_calls, len(calls))
+            elif body is not None:
+                status = "unexpected shape"
 
         ok = code == "200" and status == "workflow_completed" and order == EXPECTED_ORDER
         clean += ok

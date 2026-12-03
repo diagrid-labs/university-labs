@@ -40,6 +40,13 @@ esac
 # nothing is the worst thing this script could print.
 [ "$RUNS" -ge 1 ] || { echo "runs must be at least 1; 0 runs would report 0/0 and exit 0" >&2; exit 2; }
 MAX_RUNS="${STABILITY_MAX_RUNS:-50}"
+# A cost guard that fails open is not a cost guard: a non-numeric override would make
+# `[ -gt ]` error, `if` read that as false, and the cap vanish. Fall back to 50.
+case "$MAX_RUNS" in
+  ''|*[!0-9]*|0)
+    echo "STABILITY_MAX_RUNS must be a positive whole number, got '$MAX_RUNS'; using 50" >&2
+    MAX_RUNS=50 ;;
+esac
 if [ "$RUNS" -gt "$MAX_RUNS" ]; then
   echo "refusing $RUNS runs: the cap is $MAX_RUNS. Twenty is the number the spec asks for." >&2
   echo "Raise it deliberately with STABILITY_MAX_RUNS=$RUNS if you really mean it." >&2
@@ -62,21 +69,24 @@ LOG="$OUT/run.log"
 [ -d "$DEMO" ] || skip "no $FRAMEWORK demo 1 in the repo yet"
 
 # What this measurement was taken against, saved next to the answers. Without it a
-# fraction from another framework, or from next month, cannot be compared with this
-# one from the evidence alone. The commit is the authoritative record -- it pins the
-# whole app, prompt included -- and the model and temperature lines are a convenience
-# read straight out of the demo's app.py, so they say "unknown" rather than guess.
+# fraction from another framework, or from next month, cannot be compared with this one
+# from the evidence alone. The commit pins the whole app, system prompt included -- but
+# only when the tree is clean, so an unclean one is marked rather than quietly pinned to
+# a commit that does not contain what ran. The model and temperature lines are a
+# convenience read out of the demo's app.py, and say "unknown" rather than guess.
 write_context() {
-  local app="$DEMO/damage-control/app.py" model temperature
+  local app="$DEMO/damage-control/app.py" model temperature commit
   model="$(sed -n 's/^MODEL *= *"\(.*\)"/\1/p' "$app" 2>/dev/null | head -n 1)"
   temperature="$(sed -n 's/.*temperature=\([0-9.]*\).*/\1/p' "$app" 2>/dev/null | head -n 1)"
+  commit="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ] || commit="$commit (dirty)"
   {
     echo "framework:   $FRAMEWORK"
     echo "runs:        $RUNS"
     echo "task:        $TASK"
     echo "model:       ${model:-unknown}"
     echo "temperature: ${temperature:-unknown}"
-    echo "commit:      $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    echo "commit:      $commit"
     echo "taken:       $(date -u '+%Y-%m-%d %H:%M:%SZ')"
   } >"$OUT/context.txt"
 }

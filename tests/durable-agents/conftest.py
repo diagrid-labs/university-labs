@@ -63,13 +63,19 @@ def load_module(app_dir: str, module_name: str) -> ModuleType:
 def discovered_app_dirs() -> list[str]:
     """Every demo app folder on disk, as paths relative to ``durable-agents/``.
 
-    An app folder is one holding a ``tools.py``, which is what makes it a copy the
-    parity tests have something to say about. ``test_tools.py`` asserts its hand-written
-    ``APP_DIRS`` matches this, so a framework's folders cannot land without being tested.
+    An app folder is one holding an ``app.py``: that is what makes a directory a demo
+    app at all. Keying on ``tools.py`` instead would let the very thing this guards
+    against slip through -- a half-built folder with only ``app.py``, or one that named
+    its tools file something else, would simply not be discovered, and the parity suite
+    would be silently vacuous for it. Found this way, such a folder is discovered and
+    then fails loudly on the missing contract, which is the outcome worth having.
+
+    ``test_tools.py`` asserts its hand-written ``APP_DIRS`` matches this, so a
+    framework's folders cannot land without being tested.
     """
     return sorted(
         path.parent.relative_to(DEMOS_ROOT).as_posix()
-        for path in DEMOS_ROOT.glob("*/demo*/*/tools.py")
+        for path in DEMOS_ROOT.glob("*/demo*/*/app.py")
     )
 
 
