@@ -37,6 +37,19 @@ def test_order_id_differs_per_fault(tools):
     assert tools.order_id_for("deck7-plating") != tools.order_id_for("deck3-coolant")
 
 
+def test_order_id_for_deck7_is_the_documented_value(tools):
+    # The tests above only compare a folder against itself, so they would pass
+    # happily if one framework's copy derived a different ID. This is the one that
+    # pins the value the README, the assignment and the smoke test all print.
+    assert tools.order_id_for("deck7-plating") == "RO-6812"
+
+
+def test_sensor_log_has_the_same_faults_everywhere(tools):
+    # The system prompt builds its list of known fault IDs from these keys, so a
+    # folder with a different set is a folder with a different prompt.
+    assert sorted(tools.SENSOR_LOG) == ["deck3-coolant", "deck7-plating", "deck9-sensor-array"]
+
+
 def test_unknown_fault_returns_a_readable_answer(tools):
     # Review Focus 4. Never KeyError into the agent loop.
     answer = tools.read_sensor_log("no-such-fault")

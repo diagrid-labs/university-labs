@@ -53,6 +53,10 @@ def load_module(app_dir: str, module_name: str) -> ModuleType:
         raise
     finally:
         sys.path.remove(str(folder))
+        # app.py does `from tools import TOOLS`, which registers the bare name
+        # `tools` in sys.modules. Left there, the next folder's app.py would get
+        # this folder's tools. Drop it; the unique key above is the one that stays.
+        sys.modules.pop("tools", None)
     return module
 
 

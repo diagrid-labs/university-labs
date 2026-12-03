@@ -205,6 +205,9 @@ langgraph/**/.dapr/
 durable-agents/**/.venv/
 durable-agents/**/.diagrid/
 
+# What stability-demo1.sh records: one run log and one answer per agent run.
+tests/durable-agents/.stability/
+
 ####################
 # OS / Misc
 ####################

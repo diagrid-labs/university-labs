@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# How stable is the tool sequence? Spec risk 9, measured rather than assumed.
+#
+#   bash tests/durable-agents/stability-demo1.sh <crewai|langgraph|strands> [runs]
+#
+# Posts the same fault report N times (20 by default) to one running demo and counts
+# the runs where the three tools ran exactly once each, in order. The answer belongs
+# in the framework's task report as a fraction: 20/20, 18/20, whatever it is. Below
+# 20, the fix is the system prompt in app.py, never the assertion.
+#
+# It also reports whether the model ever asked for more than one tool in a single
+# turn. That matters for LangGraph: ToolNode is one graph node, so a turn with two
+# tool calls becomes one activity and both tools replay after a crash -- which would
+# break demo 2's "TOOL 1 once, TOOL 2 twice" lesson.
+#
+# NOT part of run-all.sh: twenty live agent runs cost real money and about seven
+# minutes. Run it by hand when a framework's demo 1 lands, and record the fraction.
+#
+# One project, one `diagrid dev run` and N sequential posts, rather than N smoke
+# runs: twenty project create/delete cycles would cost more than the runs do.
+
+source "$(dirname "$0")/lib.sh" || { echo "FAIL: lib.sh not found" >&2; exit 1; }
+source "$(dirname "$0")/demo-lib.sh" || { echo "FAIL: demo-lib.sh not found" >&2; exit 1; }
+
+# Absolute: start_agent cds into the demo folder, so a relative path would write
+# the run log somewhere else and the wait for "Uvicorn running" would never match.
+DIR="$(cd "$(dirname "$0")" && pwd)"
+
+FRAMEWORK="${1:-}"
+RUNS="${2:-20}"
+case "$FRAMEWORK" in
+  crewai|langgraph|strands) ;;
+  *) echo "usage: stability-demo1.sh <crewai|langgraph|strands> [runs]" >&2; exit 2 ;;
+esac
+case "$RUNS" in
+  ''|*[!0-9]*) echo "usage: stability-demo1.sh <framework> [runs]" >&2; exit 2 ;;
+esac
+
+DEMO="$ROOT/durable-agents/$FRAMEWORK/demo1-damage-control"
+PORT=5601
+AGENT=damage-control
+RUN_FILE=dev-damage-control.yaml
+TASK="Hull plating alarm on deck 7"
+BOOT_TIMEOUT=300
+RUN_TIMEOUT=180
+
+# Where the per-run answers and the run log are kept, so the fraction can be
+# re-derived from the evidence rather than taken on trust. Git-ignored.
+OUT="$DIR/.stability/$FRAMEWORK"
+LOG="$OUT/run.log"
+
+[ -d "$DEMO" ] || skip "no $FRAMEWORK demo 1 in the repo yet"
+
+probe() {
+  diagrid agent create "$AGENT" --wait >/dev/null 2>&1 \
+    || die "diagrid agent create $AGENT failed in project $DURABLE_AGENTS_PROJECT"
+
+  # Clear the previous probe's answers by name, so a stale run-7.json can never be
+  # read as part of this measurement.
+  mkdir -p "$OUT"
+  rm -f "$OUT"/run-*.json "$OUT"/order-*.txt "$OUT"/code-*.txt "$LOG"
+  start_agent "$DEMO" "$RUN_FILE" "$PORT" "$LOG"
+  wait_for_log "Uvicorn running" "$BOOT_TIMEOUT"
+  echo "app is up; running $RUNS agent runs"
+
+  local n=1 before code
+  while [ "$n" -le "$RUNS" ]; do
+    # Remember where the log stood, so this run's TOOL lines can be told from the
+    # ones before it. The runs are sequential: POST /agent/run blocks until the
+    # workflow ends, so the slice between two marks is exactly one run.
+    before="$(( $(wc -l <"$LOG") + 1 ))"
+    code="$(post_agent_run "$PORT" "$TASK" "$OUT/run-$n.json" "$RUN_TIMEOUT")"
+    echo "$code" >"$OUT/code-$n.txt"
+    tool_order "$before" >"$OUT/order-$n.txt"
+    echo "run $n: http=$code tools=$(cat "$OUT/order-$n.txt")"
+    n=$((n + 1))
+  done
+
+  stop_demo "$DEMO"
+}
+
+require_keys
+assert_ports_free "$PORT"
+RC=0
+with_project probe || RC=$?
+# No summary over a probe that did not finish: a table of zeros next to a FAIL reads
+# like a measurement, and it is not one.
+[ "$RC" = 0 ] || exit "$RC"
+
+echo
+# The summary reads the saved answers, so it can be re-run without re-running the
+# agent: `uv run python stability_report.py .stability/<framework> <runs>`.
+(cd "$DIR" && uv run python stability_report.py ".stability/$FRAMEWORK" "$RUNS")
