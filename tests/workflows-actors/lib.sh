@@ -19,6 +19,11 @@
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+# Instance ID prefixes of the workflows this track starts. cleanup_all_workflows only touches
+# these (plus WF_IDS): the app ID `engineering` is shared with other tracks and other terminals
+# on this machine, and their workflows (for example `sweep-005`) must never be terminated.
+TRACK_WF_PREFIXES="diag- rollout- repair- reading-"
+
 LANG_ARG="${1:-}"
 case "$LANG_ARG" in
   dotnet|python|java|typescript) ;;
@@ -442,10 +447,24 @@ cleanup_workflow() {
   return 0
 }
 
+# filter_track_ids: reads IDs from the arguments and prints those that start with one of
+# TRACK_WF_PREFIXES, space separated. Everything else is skipped.
+filter_track_ids() {
+  local id p out=""
+  for id in "$@"; do
+    for p in $TRACK_WF_PREFIXES; do
+      case "$id" in
+        "$p"*) out="$out $id"; break ;;
+      esac
+    done
+  done
+  echo "${out# }"
+}
+
 # cleanup_all_workflows: cleans up every ID in WF_IDS and every workflow the Dapr CLI still
-# lists for engineering. Needs the sidecar, so it does nothing when the engineering sidecar is
-# down. The EXIT trap calls it, and smoke tests call it while the apps still run to check that
-# nothing is left.
+# lists for engineering whose ID starts with a TRACK_WF_PREFIXES prefix. Needs the sidecar, so it
+# does nothing when the engineering sidecar is down. The EXIT trap calls it, and smoke tests call
+# it while the apps still run to check that nothing is left.
 cleanup_all_workflows() {
   local id listed
   port_in_use 3530 || { WF_IDS=""; return 0; }
@@ -457,6 +476,7 @@ except ValueError:
     rows = []
 print(" ".join(r["instanceID"] for r in rows))
 ')"
+  listed="$(filter_track_ids $listed)"
   for id in $WF_IDS $listed; do
     cleanup_workflow "$id"
   done
