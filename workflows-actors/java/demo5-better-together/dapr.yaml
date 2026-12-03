@@ -1,0 +1,23 @@
+version: 1
+common:
+  # The actor state store, shared by both apps. sensor-grid keeps its actors' state in it, and
+  # engineering keeps its workflows' history in it (Dapr runs workflows as actors internally).
+  resourcesPaths:
+    - ../resources
+apps:
+  - appID: sensor-grid
+    appDirPath: ./sensor-grid
+    # The Java SDK serves the actor endpoints from the Spring app, so the sidecar calls the
+    # same HTTP port as the endpoints you call with curl.
+    appPort: 5601
+    daprHTTPPort: 3560
+    # The actor proxy and the actor runtime talk to the sidecar over gRPC.
+    daprGRPCPort: 50360
+    command: ["mvn", "-q", "spring-boot:run"]
+  - appID: engineering
+    appDirPath: ./engineering
+    appPort: 5301
+    daprHTTPPort: 3530
+    # The workflow client and the workflow runtime talk to the sidecar over gRPC.
+    daprGRPCPort: 50330
+    command: ["mvn", "-q", "spring-boot:run"]
