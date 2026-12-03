@@ -18,60 +18,114 @@ DEMO_DIR=""
 DEMO_PID=""
 DEMO_PORTS=""
 
-# Name of the project this run created. Empty when there is none (or it is deleted).
+# Name of the project this run created or is creating. Empty when there is none (or it is deleted).
 DURABLE_AGENTS_PROJECT=""
 
 # The project that was the default before --use replaced it; put back after the delete.
 PREVIOUS_PROJECT=""
+
+# Pid of the background `diagrid project create`, so with_project can stop it on a signal.
+CREATE_PID=""
 
 die() {
   echo "FAIL: $*" >&2
   exit 1
 }
 
-# Exits 0 with a SKIP message when the environment cannot run the demos, so run-all.sh
-# passes on a fork's pull request. Two independent checks:
-#   OpenAI:  OPENAI_API_KEY must be set.
-#   Diagrid: DIAGRID_API_KEY is set (CI), or `diagrid whoami` succeeds (a developer who
-#            has run `diagrid login`). The key is logged in first; an existing login is
-#            used as it is.
-# The keys never reach stdout.
-require_keys() {
-  if [ -z "${OPENAI_API_KEY:-}" ]; then
-    echo "SKIP: OPENAI_API_KEY not set"
-    exit 0
-  fi
-  command -v diagrid >/dev/null 2>&1 || { echo "SKIP: diagrid CLI not found"; exit 0; }
+# Exit status of a script that skipped itself. run-all.sh reports it as SKIP, not PASS.
+# Chosen to avoid 1 (FAIL), 2 (usage) and 126-130 (shell and signals).
+SKIP_EXIT=75
+
+# Prints the SKIP reason and exits with SKIP_EXIT.
+skip() {
+  echo "SKIP: $*"
+  exit "$SKIP_EXIT"
+}
+
+# Skips when there is no OpenAI key. The demos call OpenAI.
+require_openai_key() {
+  [ -n "${OPENAI_API_KEY:-}" ] || skip "OPENAI_API_KEY not set"
+}
+
+# True when the Diagrid CLI has stored credentials. Looks at the file instead of running
+# `diagrid whoami`: on a logged-out machine whoami starts a device-code login and tries to
+# open a browser, which a probe must never do. Git Bash sets HOME to the Windows profile.
+diagrid_has_credentials() {
+  [ -s "${HOME:-${USERPROFILE:-}}/.diagrid/creds" ]
+}
+
+# Skips unless a Diagrid login is available: DIAGRID_API_KEY is set (CI), or the CLI has
+# stored credentials (a developer who has run `diagrid login`). The key is logged in first;
+# existing credentials are used as they are. Keys never reach stdout.
+# A stored login that has expired passes this check and fails at project create instead.
+require_diagrid() {
+  command -v diagrid >/dev/null 2>&1 || skip "diagrid CLI not found"
   if [ -n "${DIAGRID_API_KEY:-}" ]; then
     diagrid login --api-key "$DIAGRID_API_KEY" >/dev/null 2>&1 \
       || die "diagrid login with DIAGRID_API_KEY failed"
-  elif ! diagrid whoami >/dev/null 2>&1; then
-    echo "SKIP: DIAGRID_API_KEY not set and not logged in (run diagrid login)"
-    exit 0
+  elif ! diagrid_has_credentials; then
+    skip "DIAGRID_API_KEY not set and not logged in (run diagrid login)"
   fi
 }
 
-# Prints the organization name from `diagrid whoami`, for error messages.
+# What the smoke scripts call: both halves. project.sh needs only require_diagrid.
+require_keys() {
+  require_openai_key
+  require_diagrid
+}
+
+# Prints the organization name from `diagrid whoami`, for error messages. Only called
+# once a login is known to exist; the timeout and closed stdin keep it from hanging.
 diagrid_org() {
-  diagrid whoami 2>/dev/null | sed -n 's/^Organization: *\([^(]*[^( ]\).*/\1/p' | head -n 1
+  timeout 10 diagrid whoami </dev/null 2>/dev/null \
+    | sed -n 's/^Organization: *\([^(]*[^( ]\).*/\1/p' | head -n 1
+}
+
+# True when `diagrid project get <name>` finds the project. Returns 2 when it cannot tell
+# (anything other than a clean "not found"), so callers never treat an outage as absence.
+diagrid_project_exists() {
+  local out
+  if out="$(diagrid project get "$1" 2>&1)"; then
+    return 0
+  fi
+  printf '%s' "$out" | grep -qi 'not found' && return 1
+  return 2
 }
 
 # Creates ${CI_PROJECT_NAME:-ci-durable-agents-local-$$}, makes it the current project
 # and exports DURABLE_AGENTS_PROJECT. Never passes --deploy-managed-kv or
 # --deploy-managed-pubsub: the managed workflow store is on by default and is all the
 # track needs.
+# The name is checked first and the run refuses a name that already exists, so a project
+# somebody else made is never adopted and later deleted. Once the name is known to be free
+# DURABLE_AGENTS_PROJECT is set before the create: a create that is interrupted or times
+# out after the project exists still gets cleaned up by diagrid_project_delete.
 # A refusal because the org is at its project cap exits 1 with a message that says so.
 # There is no retry and no waiting: someone holding projects must read as that, not as
 # a broken test.
 diagrid_project_create() {
-  local name="${CI_PROJECT_NAME:-ci-durable-agents-local-$$}" out
+  local name="${CI_PROJECT_NAME:-ci-durable-agents-local-$$}" out tmp rc=0
+  diagrid_project_exists "$name" || rc=$?
+  case "$rc" in
+    0) die "project $name already exists; refusing to use or delete it" ;;
+    1) ;;
+    *) die "cannot tell whether project $name exists (diagrid project get failed)" ;;
+  esac
+  rc=0
   # The default project is the row `diagrid project list` marks with a leading "*".
   PREVIOUS_PROJECT="$(diagrid project list 2>/dev/null | awk '$1 == "*" { print $2; exit }')"
-  if out="$(diagrid project create "$name" --wait --use 2>&1)"; then
-    DURABLE_AGENTS_PROJECT="$name"
-    export DURABLE_AGENTS_PROJECT
-    return 0
-  fi
+  DURABLE_AGENTS_PROJECT="$name"
+  export DURABLE_AGENTS_PROJECT
+  # In the background with `wait`, so with_project's signal trap runs at once instead of
+  # after the ~15 s create has finished.
+  tmp="$(mktemp)"
+  diagrid project create "$name" --wait --use >"$tmp" 2>&1 &
+  CREATE_PID=$!
+  wait "$CREATE_PID" || rc=$?
+  CREATE_PID=""
+  out="$(cat "$tmp")"
+  rm -f "$tmp"
+  [ "$rc" = 0 ] && return 0
   if printf '%s' "$out" | grep -Eiq 'quota|limit|maximum|exceed|too many'; then
     echo "$out" >&2
     die "organization '$(diagrid_org)' is at its project cap, so '$name' was not created; someone is holding projects, delete some and run again (not a test failure)"
@@ -82,12 +136,16 @@ diagrid_project_create() {
 
 # Deletes exactly $DURABLE_AGENTS_PROJECT, the name diagrid_project_create made. No
 # pattern, no wildcard: the org is shared and a scheduled sweeper owns stale CI projects.
-# Safe to call twice and when nothing was created. Does not exit, so it can run in a trap.
+# Safe to call twice, when nothing was created and when the create failed before the
+# project existed. Does not exit, so it can run in a trap.
 diagrid_project_delete() {
-  local name="$DURABLE_AGENTS_PROJECT"
+  local name="$DURABLE_AGENTS_PROJECT" rc=0
   [ -n "$name" ] || return 0
   DURABLE_AGENTS_PROJECT=""
-  if ! diagrid project delete "$name" --wait --yes >/dev/null 2>&1; then
+  diagrid_project_exists "$name" || rc=$?
+  if [ "$rc" = 1 ]; then
+    : # the create failed before the project existed: nothing to delete
+  elif ! diagrid project delete "$name" --wait --yes >/dev/null 2>&1; then
     echo "WARNING: could not delete project $name; delete it by hand: diagrid project delete $name" >&2
     return 1
   fi
@@ -96,18 +154,45 @@ diagrid_project_delete() {
   return 0
 }
 
+# Stops the background command of with_project: TERM to its process tree so its own EXIT
+# trap (stop_demo) runs, then KILL if it is still there after 20 s.
+stop_command() {
+  local pid="$1" i=0
+  kill_tree "$pid"
+  while [ "$i" -lt 20 ] && kill -0 "$pid" 2>/dev/null; do
+    sleep 1
+    i=$((i + 1))
+  done
+  kill -9 "$pid" >/dev/null 2>&1
+  wait "$pid" >/dev/null 2>&1
+}
+
 # with_project <command...>
-# Creates the project, runs the command in a subshell and deletes the project, also when
-# the command fails or the run is interrupted. The subshell keeps the command's own EXIT
-# trap (start_demo sets one) from replacing the one that deletes the project.
-# Returns the command's exit status.
+# Creates the project, runs the command and deletes the project, also when the command
+# fails or the run is interrupted. Returns the command's exit status.
+# The command runs in a background subshell and the parent `wait`s: bash defers a trap
+# while a foreground child runs, so a SIGTERM from a cancelled CI job would only be handled
+# after the command ended, and a runner that follows up with SIGKILL would leak the project.
+# A signal interrupts `wait`, the command is stopped, then the project is deleted. The
+# subshell also keeps the command's own EXIT trap (start_demo sets one) from replacing
+# the one that deletes the project.
 with_project() {
-  local rc=0
+  local rc=0 child=""
+  _wp_signal() {
+    [ -z "$CREATE_PID" ] || stop_command "$CREATE_PID"
+    [ -z "$child" ] || stop_command "$child"
+    diagrid_project_delete
+    trap - EXIT INT TERM
+    exit "$1"
+  }
   trap diagrid_project_delete EXIT
-  trap 'diagrid_project_delete; exit 130' INT
-  trap 'diagrid_project_delete; exit 143' TERM
+  trap '_wp_signal 130' INT
+  trap '_wp_signal 143' TERM
   diagrid_project_create
-  ( "$@" ) || rc=$?
+  ( "$@" ) &
+  child=$!
+  wait "$child" || rc=$?
+  child=""
   diagrid_project_delete
   trap - EXIT INT TERM
   return "$rc"

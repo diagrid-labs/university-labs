@@ -6,13 +6,21 @@
 #   PASS: project created and selected
 #   PASS: project deleted
 #
-# Exits 1 with "FAIL: <what>" otherwise, and 0 with SKIP when OPENAI_API_KEY is unset or
-# there is neither a DIAGRID_API_KEY nor a diagrid login.
+# Exits 1 with "FAIL: <what>" otherwise, and 0 with SKIP when there is neither a
+# DIAGRID_API_KEY nor a diagrid login. It does not need OPENAI_API_KEY.
 
 source "$(dirname "$0")/lib.sh" || { echo "FAIL: lib.sh not found" >&2; exit 1; }
 
 self_test() {
-  require_keys
+  # Only the Diagrid half: the self-test never calls OpenAI. A skip exits 0 here, not
+  # SKIP_EXIT, because this script is run by hand and the brief says SKIP exits 0.
+  local rc=0
+  (require_diagrid) || rc=$?
+  case "$rc" in
+    0) ;;
+    "$SKIP_EXIT") exit 0 ;;
+    *) exit "$rc" ;;
+  esac
   # Safety net: delete the project even when an assertion dies below.
   trap diagrid_project_delete EXIT
   diagrid_project_create
