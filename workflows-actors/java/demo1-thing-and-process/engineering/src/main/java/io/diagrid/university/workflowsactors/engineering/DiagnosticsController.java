@@ -22,10 +22,13 @@ class DiagnosticsController {
     private static final Pattern ID_PATTERN = Pattern.compile("[a-z0-9-]{1,40}");
 
     // Both fields are optional. A missing, null or empty runId becomes diag- plus 8 hex
-    // characters, and a missing sensorId becomes node-a1.
-    record DiagnosticsRequest(String runId, String sensorId) {
+    // characters, and a missing sensorId becomes node-a1. The fields are typed Object, not String,
+    // because Jackson turns a JSON number or boolean into a String field without complaint, so
+    // {"runId":5} would pass as "5". Object keeps the real JSON type, and a non-string value
+    // fails the ID check like the other languages do.
+    record DiagnosticsRequest(Object runId, Object sensorId) {
         DiagnosticsRequest {
-            sensorId = sensorId != null && !sensorId.isEmpty() ? sensorId : "node-a1";
+            sensorId = sensorId != null && !"".equals(sensorId) ? sensorId : "node-a1";
         }
     }
 
@@ -45,16 +48,18 @@ class DiagnosticsController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     DiagnosticsStarted startDiagnostics(@RequestBody(required = false) DiagnosticsRequest request) {
         DiagnosticsRequest body = request != null ? request : new DiagnosticsRequest(null, null);
-        String runId = body.runId() != null && !body.runId().isEmpty()
+        Object runId = body.runId() != null && !"".equals(body.runId())
                 ? body.runId()
                 : "diag-" + UUID.randomUUID().toString().substring(0, 8);
         requireValidId(runId);
         requireValidId(body.sensorId());
+        String runIdText = (String) runId;
+        String sensorId = (String) body.sensorId();
         // The run ID becomes the workflow instance ID. The call returns as soon as the sidecar
         // has scheduled the workflow; the workflow itself runs in the background.
         workflowClient.scheduleNewWorkflow("DiagnoseSensorWorkflow",
-                new DiagnoseSensorWorkflow.Diagnostics(runId, body.sensorId()), runId);
-        return new DiagnosticsStarted(runId);
+                new DiagnoseSensorWorkflow.Diagnostics(runIdText, sensorId), runIdText);
+        return new DiagnosticsStarted(runIdText);
     }
 
     @GetMapping("/{runId}")
@@ -66,7 +71,8 @@ class DiagnosticsController {
         if (state.getWorkflowId().isEmpty()) {
             throw new ApiErrors.DiagnosticsNotFoundException();
         }
-        // In-between statuses show as RUNNING, so the learner only sees five statuses.
+        // In-between statuses show as RUNNING, so the learner only sees five statuses. STALLED is
+        // not folded because Java SDK 1.19.0's WorkflowRuntimeStatus has no such value.
         String status = switch (state.getRuntimeStatus()) {
             case PENDING, CONTINUED_AS_NEW -> "RUNNING";
             default -> state.getRuntimeStatus().name();
@@ -74,8 +80,8 @@ class DiagnosticsController {
         return new DiagnosticsStatus(runId, status, state.readOutputAs(Object.class));
     }
 
-    private static void requireValidId(String id) {
-        if (!ID_PATTERN.matcher(id).matches()) {
+    private static void requireValidId(Object id) {
+        if (!(id instanceof String text) || !ID_PATTERN.matcher(text).matches()) {
             throw new ApiErrors.InvalidIdException();
         }
     }
