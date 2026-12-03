@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 import grpc
+from dapr.ext.workflow import WorkflowState
 from dapr.ext.workflow.aio import DaprWorkflowClient
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -134,6 +135,12 @@ async def start_repair(client: WorkflowClientDep, request: Request):
     return RepairStarted(repair_id=body.repair_id)
 
 
+def status_of(state: WorkflowState) -> str:
+    # In-between statuses show as RUNNING, so the learner only sees five statuses.
+    status = state.runtime_status.name
+    return "RUNNING" if status in ("PENDING", "CONTINUED_AS_NEW", "STALLED") else status
+
+
 @app.get("/repairs/{repair_id}", response_model=RepairStatus, response_model_by_alias=True)
 async def get_repair(repair_id: str, client: WorkflowClientDep) -> RepairStatus:
     if not valid_id(repair_id):
@@ -143,10 +150,7 @@ async def get_repair(repair_id: str, client: WorkflowClientDep) -> RepairStatus:
     state = await client.get_workflow_state(repair_id)
     if state is None:
         raise RepairError("REPAIR_NOT_FOUND", 404)
-    status = state.runtime_status.name
-    # In-between statuses show as RUNNING, so the learner only sees five statuses.
-    if status in ("PENDING", "CONTINUED_AS_NEW", "STALLED"):
-        status = "RUNNING"
+    status = status_of(state)
     # A string custom status is stored as it is, not as JSON. It is None until the workflow's
     # first line has run.
     custom_status = state.serialized_custom_status or None
@@ -163,7 +167,7 @@ async def pass_inspection(repair_id: str, client: WorkflowClientDep):
     if state is None:
         raise RepairError("REPAIR_NOT_FOUND", 404)
     # An inspection only means something to a repair that is still running.
-    if state.runtime_status.name != "RUNNING":
+    if status_of(state) != "RUNNING":
         raise RepairError("NOT_AWAITING_INSPECTION", 409)
 
     # Raising an event sends it to the workflow instance. If the workflow isn't waiting for it

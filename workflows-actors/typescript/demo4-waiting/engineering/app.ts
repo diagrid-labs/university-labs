@@ -50,6 +50,13 @@ app.post("/repairs", async (req: Request, res: Response) => {
   res.status(202).json({ repairId });
 });
 
+// WorkflowRuntimeStatus is a numeric enum; look up its name. In-between statuses show as
+// RUNNING, so the learner only sees five statuses.
+function statusOf(runtimeStatus: WorkflowRuntimeStatus): string {
+  const name = WorkflowRuntimeStatus[runtimeStatus];
+  return ["PENDING", "CONTINUED_AS_NEW", "STALLED"].includes(name) ? "RUNNING" : name;
+}
+
 app.get("/repairs/:repairId", async (req: Request<{ repairId: string }>, res: Response) => {
   const { repairId } = req.params;
   if (!validId(repairId)) {
@@ -60,10 +67,7 @@ app.get("/repairs/:repairId", async (req: Request<{ repairId: string }>, res: Re
   if (!state) {
     throw new RepairError("REPAIR_NOT_FOUND", 404);
   }
-  // WorkflowRuntimeStatus is a numeric enum; look up its name. In-between statuses show as
-  // RUNNING, so the learner only sees five statuses.
-  const name = WorkflowRuntimeStatus[state.runtimeStatus];
-  const status = ["PENDING", "CONTINUED_AS_NEW", "STALLED"].includes(name) ? "RUNNING" : name;
+  const status = statusOf(state.runtimeStatus);
   // getCustomStatus reads the stored JSON back into the string the workflow set. It is undefined
   // until the workflow's first line has run.
   const customStatus = state.getCustomStatus<string>() ?? null;
@@ -80,7 +84,7 @@ app.post("/repairs/:repairId/inspection", async (req: Request<{ repairId: string
     throw new RepairError("REPAIR_NOT_FOUND", 404);
   }
   // An inspection only means something to a repair that is still running.
-  if (state.runtimeStatus !== WorkflowRuntimeStatus.RUNNING) {
+  if (statusOf(state.runtimeStatus) !== "RUNNING") {
     throw new RepairError("NOT_AWAITING_INSPECTION", 409);
   }
   // Raising an event sends it to the workflow instance. If the workflow isn't waiting for it yet
