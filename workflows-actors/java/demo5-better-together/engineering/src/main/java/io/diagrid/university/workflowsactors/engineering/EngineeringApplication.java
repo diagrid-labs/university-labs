@@ -58,8 +58,9 @@ public class EngineeringApplication {
     // The workflow runtime connects to the sidecar and runs the workflow and activity code it is
     // sent. WorkflowRuntime is AutoCloseable, so Spring closes it on shutdown. Register each one
     // under an explicit name: by default Java uses the fully qualified class name, and every
-    // language in this track uses the same short names. Both are created by reflection, which is
-    // why the classes are public.
+    // language in this track uses the same short names. The workflow and the first two activities
+    // are registered by class and created by reflection, which is why those classes are public.
+    // RestoreSensorActivity is registered as an instance, because it needs the SensorGridClient.
     @Bean
     WorkflowRuntime workflowRuntime(SensorGridClient sensorGrid) {
         return new WorkflowRuntimeBuilder()

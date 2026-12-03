@@ -67,7 +67,8 @@ class RolloutController {
         if (state.getWorkflowId().isEmpty()) {
             throw new ApiErrors.RolloutNotFoundException();
         }
-        // In-between statuses show as RUNNING, so the learner only sees five statuses.
+        // In-between statuses show as RUNNING, so the learner only sees five statuses. STALLED is
+        // not folded because Java SDK 1.19.0's WorkflowRuntimeStatus has no such value.
         String status = switch (state.getRuntimeStatus()) {
             case PENDING, CONTINUED_AS_NEW -> "RUNNING";
             default -> state.getRuntimeStatus().name();
