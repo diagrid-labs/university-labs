@@ -19,8 +19,8 @@ Every run creates a throwaway project (`ci-durable-agents-local-<pid>`, or the n
 also on failure, Ctrl+C or SIGTERM. The project that was current before the run is selected
 again. Only the project the run created is deleted, never one matched by pattern. If
 `CI_PROJECT_NAME` names a project that already exists, the run refuses it and deletes nothing.
-If the org is at its project cap, the run fails with a message that says so; delete a project
-and run again.
+If the org is at its project cap, the run fails with a message that names the cap as a
+possible cause; delete a project and run again.
 
 The delete is not guaranteed. SIGKILL, a power cut, or a failed delete call leave the project
 behind, and a delete that fails prints a WARNING with the command to run by hand. A scheduled

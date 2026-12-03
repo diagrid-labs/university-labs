@@ -91,7 +91,9 @@ require_keys() {
 }
 
 # Prints the organization name from `diagrid whoami`, for error messages. Only called
-# once a login is known to exist; diagrid_guarded keeps it from hanging.
+# once a login is known to exist. diagrid_guarded stops the call after ORG_TIMEOUT seconds
+# when a timeout command is installed; with none it runs unbounded, and resolve_timeout_tool
+# has already warned about that.
 diagrid_org() {
   diagrid_guarded "$ORG_TIMEOUT" whoami 2>/dev/null \
     | sed -n 's/^Organization: *\([^(]*[^( ]\).*/\1/p' | head -n 1
