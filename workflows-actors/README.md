@@ -78,7 +78,7 @@ Demo 2 has steps where you restart the apps **without** the clean start. That is
 
 ## The demos
 
-| Challenge | .NET folder | Python, Java and TypeScript folder | What it shows |
+| Demo | .NET folder | Python, Java and TypeScript folder | What it shows |
 |---|---|---|---|
 | 1 | `Demo1-ThingAndProcess` | `demo1-thing-and-process` | A `HullSensor` actor holds its current reading and is still there after it is deactivated. A diagnostics workflow runs three checks and ends. `engineering` has actors too. |
 | 2 | `Demo2-CrashHalfway` | `demo2-crash-halfway` | A firmware rollout to three nodes, crashed after the first node. The actor rollout leaves a mixed fleet. The workflow rollout finishes after the restart. |
@@ -378,7 +378,7 @@ curl -s http://localhost:5601/hubs/hub-a
 
 The workflow finished the rollout without being asked again, and it also finished what the actor rollout left half done. What happened:
 
-- **Completed steps didn't run again.** Dapr saved the result of each finished activity in the workflow's history. After the restart it replayed the workflow code from that history, skipped `node-a1`, and carried on with the first node that wasn't done.
+- **Completed steps didn't run again.** Dapr saved the result of each finished activity in the workflow's history. After the restart it replayed the workflow code from that history and carried on with the first node that wasn't done. That usually skips `node-a1`. If the apps stopped before the result of the `node-a1` install was saved, `node-a1` installs again, which is harmless (see the note above).
 - **The step that was running ran again.** The `node-a2` install hadn't reported back when the apps stopped, so it ran again after the restart. That is why `InstallFirmware` is idempotent.
 - **A retry policy carries the activity across the restart.** Right after a restart the first attempt of the interrupted install can fail, because `sensor-grid` is still coming back. An activity that fails without a retry policy fails the whole workflow. `FirmwareRolloutWorkflow` calls the activity with a retry policy (up to 5 attempts, the first retry after 1 second, then twice as long each time), and the wait between attempts is a durable timer, so it survives the restart too.
 
@@ -687,7 +687,7 @@ The timeout path isn't part of the steps, because it takes five minutes. With th
 
 **The opposite mistake.** An actor that keeps a `stage` and moves itself on with reminders is a workflow engine without history, retries or visibility. The opposite mistake is a workflow used as an entity: an eternal workflow (continue-as-new) that holds a sensor's state and takes "method calls" as external events. It works, but every call costs a history write, there is no read without a call, and it handles one event at a time. A sensor that exists and gets called over and over is an actor.
 
-**Clean up.** All three workflow repairs have finished, so purge them:
+**Clean up.** Both workflow repairs have finished, so purge them:
 
 ```bash
 dapr workflow purge repair-002 -a engineering
@@ -818,7 +818,7 @@ dapr workflow purge repair-node-a2-1 -a engineering
 - **Dapr Workflow 101:** workflow patterns (chaining, fan-out/fan-in, monitor, human in the loop) and management, in [`workflow/`](../workflow/README.md).
 - **Dapr Actors:** identity, turn-based concurrency, actors calling actors, and timers against reminders, in [`actors/`](../actors/README.md).
 - **Retention policies:** remove the history of finished workflows automatically, instead of purging it by hand. [History retention policy](https://v1-19.docs.dapr.io/developing-applications/building-blocks/workflow/workflow-history-retention-policy/)
-- **Multi-app workflows:** a workflow that runs activities, or child workflows, in other apps, as `RestoreSensorActivity` reaches into `sensor-grid` here. [Multi application workflows](https://v1-19.docs.dapr.io/developing-applications/building-blocks/workflow/workflow-multi-app/)
+- **Multi-app workflows:** a workflow that runs its own activities, or child workflows, in other apps. That is a different feature from Demo 5, where `RestoreSensorActivity` runs in `engineering` and calls an actor in `sensor-grid`. [Multi application workflows](https://v1-19.docs.dapr.io/developing-applications/building-blocks/workflow/workflow-multi-app/)
 
 ## Smoke tests
 
