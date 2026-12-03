@@ -1,0 +1,68 @@
+package io.diagrid.university.workflowsactors.engineering;
+
+import io.dapr.workflows.client.DaprWorkflowClient;
+import io.dapr.workflows.client.WorkflowState;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/diagnostics")
+class DiagnosticsController {
+
+    // Both fields are optional. A missing, null or empty runId becomes diag- plus 8 hex
+    // characters, and a missing sensorId becomes node-a1.
+    record DiagnosticsRequest(String runId, String sensorId) {
+        DiagnosticsRequest {
+            sensorId = sensorId != null && !sensorId.isEmpty() ? sensorId : "node-a1";
+        }
+    }
+
+    record DiagnosticsStarted(String runId) {
+    }
+
+    record DiagnosticsStatus(String runId, String status, Object output) {
+    }
+
+    private final DaprWorkflowClient workflowClient;
+
+    DiagnosticsController(DaprWorkflowClient workflowClient) {
+        this.workflowClient = workflowClient;
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    DiagnosticsStarted startDiagnostics(@RequestBody(required = false) DiagnosticsRequest request) {
+        DiagnosticsRequest body = request != null ? request : new DiagnosticsRequest(null, null);
+        String runId = body.runId() != null && !body.runId().isEmpty()
+                ? body.runId()
+                : "diag-" + UUID.randomUUID().toString().substring(0, 8);
+        // The run ID becomes the workflow instance ID. The call returns as soon as the sidecar
+        // has scheduled the workflow; the workflow itself runs in the background.
+        workflowClient.scheduleNewWorkflow("DiagnoseSensorWorkflow",
+                new DiagnoseSensorWorkflow.Diagnostics(runId, body.sensorId()), runId);
+        return new DiagnosticsStarted(runId);
+    }
+
+    @GetMapping("/{runId}")
+    DiagnosticsStatus getDiagnostics(@PathVariable String runId) {
+        // The sidecar reads the workflow's state from the state store. For an unknown ID the Java
+        // SDK returns an empty state, without an instance ID, rather than null.
+        WorkflowState state = workflowClient.getWorkflowState(runId, true);
+        if (state.getWorkflowId().isEmpty()) {
+            throw new ApiErrors.DiagnosticsNotFoundException();
+        }
+        // In-between statuses show as RUNNING, so the learner only sees five statuses.
+        String status = switch (state.getRuntimeStatus()) {
+            case PENDING, CONTINUED_AS_NEW -> "RUNNING";
+            default -> state.getRuntimeStatus().name();
+        };
+        return new DiagnosticsStatus(runId, status, state.readOutputAs(Object.class));
+    }
+}
