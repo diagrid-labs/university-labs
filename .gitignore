@@ -191,6 +191,11 @@ actors/**/node_modules/
 actors/**/.venv/
 actors/**/.dapr/
 
+# Dapr Agents track: the OpenAI key file, virtual environments and `dapr run -f .` logs.
+agents/**/secrets.json
+agents/**/.venv/
+agents/**/.dapr/
+
 # Agent tracks: `dapr run -f` logs.
 deepagents/**/.dapr/
 langgraph/**/.dapr/
