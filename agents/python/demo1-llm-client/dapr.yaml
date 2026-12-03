@@ -1,0 +1,11 @@
+version: 1
+common:
+  # Shared components: the llm-provider (OpenAI) and the secret store that holds its key.
+  resourcesPaths:
+    - ../resources
+apps:
+  # No appPort: this app only calls its sidecar, nothing calls the app.
+  - appID: llm-client
+    appDirPath: ./llm-client
+    daprHTTPPort: 3550
+    command: ["uv", "run", "python", "01_llm_client.py"]

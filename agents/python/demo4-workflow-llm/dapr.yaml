@@ -1,0 +1,10 @@
+version: 1
+common:
+  resourcesPaths:
+    - ../resources
+apps:
+  # No appPort: the app starts the workflow itself and talks to its sidecar only.
+  - appID: workflow-llms
+    appDirPath: ./workflow-llms
+    daprHTTPPort: 3550
+    command: ["uv", "run", "python", "05_workflow_llm.py"]

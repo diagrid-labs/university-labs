@@ -1,0 +1,11 @@
+version: 1
+common:
+  resourcesPaths:
+    - ../resources
+apps:
+  # No appPort: the agent subscribes to its topics through a streaming subscription,
+  # so the sidecar never calls the app.
+  - appID: durable-agent-subscriber
+    appDirPath: ./durable-agent-subscriber
+    daprHTTPPort: 3550
+    command: ["uv", "run", "python", "04_durable_agent_pubsub.py"]
