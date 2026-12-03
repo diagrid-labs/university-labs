@@ -105,6 +105,9 @@ public sealed class HullSensorActor(ActorActivationContext context, ILogger<Hull
     private async Task StartRepair(string repairId, CancellationToken cancellationToken)
     {
         using var engineering = DaprClient.CreateInvokeHttpClient("engineering");
+        // A hung call must not hold this sensor's turn forever: every other call to the sensor
+        // waits behind it.
+        engineering.Timeout = TimeSpan.FromSeconds(10);
         using var response = await engineering.PostAsJsonAsync("/repairs", new RepairRequest(repairId, Id.ToString()), cancellationToken);
         // 202: started. 409: this repair ID is already running, which counts as started.
         if (response.StatusCode == HttpStatusCode.Conflict)

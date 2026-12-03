@@ -73,14 +73,14 @@ class HullSensor(Actor, HullSensorInterface):
             # The ID is made from the sensor and its repair count, not from a random value. If this
             # turn fails after engineering has started the repair, nothing below is saved, so the
             # next hot reading asks for the same ID again. engineering refuses an ID that is
-            # already running (409), and start_repair treats that as "already started".
+            # already running (409), and _start_repair treats that as "already started".
             repair_id = f"repair-{self.id.id}-{repairs + 1}"
 
             # The call to engineering comes BEFORE the state change. If it fails, it raises: the
             # turn fails and nothing is saved, so the sensor stays active and the next hot reading
             # tries again. The other way round could leave a sensor in maintenance with no repair
             # behind it, and nothing would ever set it back.
-            await self.start_repair(repair_id)
+            await self._start_repair(repair_id)
 
             # Same turn: no other call can reach this sensor between the start and the change, so
             # a second hot reading finds the sensor in maintenance and starts no second repair.
@@ -106,9 +106,11 @@ class HullSensor(Actor, HullSensorInterface):
     # Starts the repair workflow in engineering with service invocation: the request goes to this
     # app's own sidecar, and the dapr-app-id header tells it which app to forward it to. There is
     # no URL or port of engineering in this app, only the sidecar's HTTP port from the environment.
-    async def start_repair(self, repair_id: str) -> None:
+    async def _start_repair(self, repair_id: str) -> None:
         url = f"http://localhost:{os.environ['DAPR_HTTP_PORT']}/repairs"
-        async with aiohttp.ClientSession() as session:
+        # A hung call must not hold this sensor's turn forever: every other call to the sensor
+        # waits behind it.
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
             async with session.post(
                 url,
                 json={"repairId": repair_id, "sensorId": self.id.id},
