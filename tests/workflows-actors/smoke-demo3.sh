@@ -75,9 +75,22 @@ wait_for_log "$ENG" engineering "engineering burst node-a1 mode=workflow reading
 # Every workflow leaves metadata, customStatus and six history events.
 assert_eq "$((BURST_READINGS * KEYS_PER_WORKFLOW))" "$(redis_count 'engineering||*||reading-*')" "100 workflows left 800 keys"
 
-# The purge needs the sidecar, so it runs while the apps are up. It removes every finished
-# engineering workflow, which is fine here: only the reading- keys are counted.
-dapr workflow purge --all -a engineering >/dev/null 2>&1 || die "dapr workflow purge failed"
+# The purge needs the sidecar, so it runs while the apps are up. It removes only this burst's
+# reading- workflows, not every finished engineering workflow: on a shared machine the others
+# belong to other terminals.
+READING_IDS="$(dapr workflow list -a engineering -o json 2>/dev/null | python3 -c '
+import json, sys
+try:
+    rows = json.load(sys.stdin)
+except ValueError:
+    rows = []
+print(" ".join(r["instanceID"] for r in rows if r["instanceID"].startswith("reading-")))
+')"
+[ "$(echo $READING_IDS | wc -w | tr -d ' ')" -eq "$BURST_READINGS" ] \
+  || die "expected $BURST_READINGS reading- workflows, found: $READING_IDS"
+for id in $READING_IDS; do
+  with_timeout 15 dapr workflow purge "$id" -a engineering >/dev/null 2>&1 || die "dapr workflow purge $id failed"
+done
 assert_eq "0" "$(redis_count 'engineering||*||reading-*')" "the purge removed the 800 keys"
 
 # --- invalid modes ---

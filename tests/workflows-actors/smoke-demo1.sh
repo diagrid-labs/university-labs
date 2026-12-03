@@ -70,6 +70,8 @@ assert_json '400 {"error":"INVALID_ID"}' "$(wf_get /diagnostics Diag_1)" "GET Di
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/diagnostics '{"runId":"Diag_1"}')" "diagnostics: Diag_1 is INVALID_ID"
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/diagnostics '{"runId":"diag-002","sensorId":"Node_A1"}')" "diagnostics: Node_A1 is INVALID_ID"
 assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/diagnostics '{"runId":')" "diagnostics: a broken JSON body is INVALID_ID"
+assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/diagnostics '{"runId":5}')" "diagnostics: a numeric runId is INVALID_ID"
+assert_json '400 {"error":"INVALID_ID"}' "$(post_json $ENG_URL/diagnostics '{"runId":"diag-003","sensorId":true}')" "diagnostics: a boolean sensorId is INVALID_ID"
 
 # The thing outlives its activation; the process only leaves a record.
 wait_for_log "$SENSOR" sensor-grid "$SENSOR_DEACTIVATED" 60
