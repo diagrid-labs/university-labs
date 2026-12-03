@@ -1,0 +1,14 @@
+[project]
+# The parity tests for the durable-agents demos. They load each demo's tools.py
+# straight from the file, so this project needs pytest and nothing else: no agent
+# framework, no diagrid package, no OpenAI key. That is what keeps the suite fast
+# and identical for every framework.
+name = "durable-agents-tests"
+version = "0.1.0"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "pytest==9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["."]
