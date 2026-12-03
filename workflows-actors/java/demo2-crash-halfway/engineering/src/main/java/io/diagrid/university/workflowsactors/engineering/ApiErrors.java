@@ -1,5 +1,6 @@
 package io.diagrid.university.workflowsactors.engineering;
 
+import io.dapr.workflows.client.WorkflowInstanceAlreadyExistsException;
 import io.grpc.StatusRuntimeException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,9 +36,11 @@ class ApiErrors {
     }
 
     // A failed workflow call surfaces as a gRPC StatusRuntimeException from the workflow client.
-    @ExceptionHandler(StatusRuntimeException.class)
+    // Starting an ID that is still running surfaces as WorkflowInstanceAlreadyExistsException
+    // instead, and is the same 500 to the learner.
+    @ExceptionHandler({StatusRuntimeException.class, WorkflowInstanceAlreadyExistsException.class})
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
-    ErrorBody workflowFailed(StatusRuntimeException e) {
+    ErrorBody workflowFailed(RuntimeException e) {
         log.warn("engineering workflow call failed: {}", e.getMessage());
         return new ErrorBody("WORKFLOW_ERROR");
     }
