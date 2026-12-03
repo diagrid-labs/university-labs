@@ -1,0 +1,26 @@
+version: 1
+common:
+  # The actor state store, shared by both apps. sensor-grid keeps its actors' state in it, and
+  # engineering keeps its workflows' history in it (Dapr runs workflows as actors internally).
+  resourcesPaths:
+    - ../resources
+apps:
+  - appID: sensor-grid
+    appDirPath: ./SensorGrid
+    # Dapr.Actors.Next receives actor calls over a gRPC stream, so the sidecar talks to the app
+    # on its HTTP/2 port (5602). The endpoints you call with curl stay on 5601. Both ports are
+    # set in SensorGrid/appsettings.json.
+    appPort: 5602
+    appProtocol: grpc
+    daprHTTPPort: 3560
+    # The actor proxy and the actor runtime talk to the sidecar over gRPC.
+    daprGRPCPort: 50360
+    # No --urls: Kestrel takes its two ports from appsettings.json and would ignore it.
+    command: ["dotnet", "run"]
+  - appID: engineering
+    appDirPath: ./Engineering
+    appPort: 5301
+    daprHTTPPort: 3530
+    # The workflow client and the workflow runtime talk to the sidecar over gRPC.
+    daprGRPCPort: 50330
+    command: ["dotnet", "run", "--urls", "http://localhost:5301"]
