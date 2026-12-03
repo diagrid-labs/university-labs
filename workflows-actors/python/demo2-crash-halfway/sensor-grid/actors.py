@@ -108,8 +108,10 @@ class HullSensor(Actor, HullSensorInterface):
         await asyncio.sleep(3)
 
         # Saving the version it already has changes nothing, so a repeated install is harmless.
-        # The SDK saves the state when the method returns.
+        # set_state only caches the value; the SDK would save it when the method returns. Save it
+        # now, so the log line below is only written once the version is stored.
         await self._state_manager.set_state("firmware", version)
+        await self._state_manager.save_state()
 
         log.info("sensor-grid HullSensor %s firmware %s installed", self.id, version)
         return version

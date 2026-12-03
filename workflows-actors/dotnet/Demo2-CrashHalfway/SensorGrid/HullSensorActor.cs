@@ -81,6 +81,9 @@ public sealed class HullSensorActor(ActorActivationContext context, ILogger<Hull
         await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
 
         // Saving the version it already has changes nothing, so a repeated install is harmless.
+        // Actors.Next has no save call: it saves the state when the turn ends, just after the log
+        // line below. A crash in between would lose the version, and the workflow's retry or the
+        // next rollout installs it again.
         await State.SetAsync("firmware", version, cancellationToken);
 
         logger.LogInformation("sensor-grid HullSensor {SensorId} firmware {Version} installed", Id, version);

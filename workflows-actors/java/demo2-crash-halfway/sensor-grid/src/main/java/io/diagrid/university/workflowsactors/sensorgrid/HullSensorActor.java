@@ -86,7 +86,10 @@ public class HullSensorActor extends AbstractActor implements HullSensor {
         // and the sensor still runs the old firmware. Mono.delay waits without blocking a thread.
         return Mono.delay(Duration.ofSeconds(3))
                 // Saving the version it already has changes nothing, so a repeated install is harmless.
+                // set only caches the value; the SDK would save it when the method returns. Save it
+                // now, so the log line below is only written once the version is stored.
                 .then(getActorStateManager().set("firmware", version))
+                .then(saveState())
                 .then(Mono.fromSupplier(() -> {
                     log.info("sensor-grid HullSensor {} firmware {} installed", getId(), version);
                     return version;
