@@ -28,7 +28,7 @@ rather than assuming it.
 
 Start it with the run file next to this folder, not by hand:
 
-    uv run diagrid dev run -f dev-crash-recovery.yaml --approve
+    diagrid dev run -f dev-crash-recovery.yaml --approve
 """
 
 from __future__ import annotations

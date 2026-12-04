@@ -29,7 +29,7 @@ Two places where this demo is not a transcription of the other two:
 
 Start it with the run file next to this folder, not by hand:
 
-    uv run diagrid dev run -f dev-damage-control.yaml --approve
+    diagrid dev run -f dev-damage-control.yaml --approve
 """
 
 from __future__ import annotations
