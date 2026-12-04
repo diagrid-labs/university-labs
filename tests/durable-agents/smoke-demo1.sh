@@ -56,8 +56,8 @@ run_demo1() {
   echo "PASS: agent $AGENT created in project $DURABLE_AGENTS_PROJECT"
 
   start_agent "$DEMO" "$RUN_FILE" "$PORT" "$LOG"
-  wait_for_log "Uvicorn running" "$BOOT_TIMEOUT"
-  echo "PASS: app is serving on port $PORT"
+  wait_for_log "$READY_LINE" "$BOOT_TIMEOUT"
+  echo "PASS: app accepts runs on port $PORT"
 
   local body out code status_body instance_id order_id
   out="$(mktemp)"

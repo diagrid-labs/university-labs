@@ -26,6 +26,32 @@ The delete is not guaranteed. SIGKILL, a power cut, or a failed delete call leav
 behind, and a delete that fails prints a WARNING with the command to run by hand. A scheduled
 sweeper elsewhere removes stale CI projects.
 
+## The line to wait for
+
+Every demo app prints one line when its workflow backend will really accept a run:
+
+```
+READY: damage-control accepts runs
+```
+
+Wait for that, not for `Uvicorn running`. uvicorn opens the port before `diagrid dev run`
+has finished wiring the app connection, and a run posted into that gap comes back
+`HTTP 500 failed to create workflow instance: context canceled`. Measured on the old
+signal: the first POST was refused on every single run, nine out of nine. On the readiness
+line, with no retry anywhere, it has been clean on every run since.
+
+The app finds the moment by scheduling a throwaway workflow ten years out and terminating
+it — a create, because only a create is refused during the gap; a state query is answered
+in 0.1 s while creates are still failing. It runs on a daemon thread, so it never delays
+startup. See `announce_when_ready` in any demo's `app.py`.
+
+The scripts wait on `$READY_LINE` from `demo-lib.sh`, and **neither `post_agent_run` nor
+`post_crash_run` retries**. A retry here would only hide the race coming back, and a
+learner posting by hand gets no retry either.
+
+Measured gap between `Uvicorn running` and the readiness line on LangGraph demo 1:
+2.2 s, 5.1 s, 6.1 s over three runs.
+
 ## Exit codes
 
 A smoke script that cannot run exits 75 after printing `SKIP: <reason>`. `run-all.sh` shows it
@@ -38,7 +64,7 @@ as `SKIP` with the reason, not `PASS`. `project.sh --self-test` exits 0 on a ski
 | `lib.sh` | the harness: the throwaway project, the process tree and the ports |
 | `project.sh` | `--self-test`: create a project, check it, delete it, nothing else |
 | `run-all.sh` | runs every framework's `smoke-demo<N>.sh` and prints the summary |
-| `demo-lib.sh` | helpers shared by the demo scripts: starting a demo with `diagrid dev run`, reading its console log, and posting to `/agent/run` |
+| `demo-lib.sh` | helpers shared by the demo scripts: starting a demo with `diagrid dev run`, reading its console log, waiting for the readiness line, and posting to `/agent/run` |
 | `smoke-demo<N>.sh` | one demo, end to end against a live project |
 | `stability-demo1.sh` | measures how often the agent calls the three tools once each, in order |
 | `stability_report.py` | turns what `stability-demo1.sh` recorded into the table and the fraction |

@@ -23,7 +23,7 @@ source "$(dirname "$0")/lib.sh" || { echo "FAIL: lib.sh not found" >&2; exit 1; 
 source "$(dirname "$0")/demo-lib.sh" || { echo "FAIL: demo-lib.sh not found" >&2; exit 1; }
 
 # Absolute: start_agent cds into the demo folder, so a relative path would write
-# the run log somewhere else and the wait for "Uvicorn running" would never match.
+# the run log somewhere else and the wait for the readiness line would never match.
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
 FRAMEWORK="${1:-}"
@@ -101,7 +101,7 @@ probe() {
   rm -f "$OUT"/run-*.json "$OUT"/order-*.txt "$OUT"/code-*.txt "$OUT/context.txt" "$LOG"
   write_context
   start_agent "$DEMO" "$RUN_FILE" "$PORT" "$LOG"
-  wait_for_log "Uvicorn running" "$BOOT_TIMEOUT"
+  wait_for_log "$READY_LINE" "$BOOT_TIMEOUT"
   echo "app is up; running $RUNS agent runs"
 
   local n=1 before code

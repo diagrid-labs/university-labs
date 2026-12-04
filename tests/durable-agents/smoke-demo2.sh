@@ -69,23 +69,15 @@ RESUME_TIMEOUT=240
 # stand in: it posts {"task": ...} to /agent/run, and this demo's route and body are
 # different ones on purpose (it is the only demo that does not use runner.serve()).
 #
-# The retry rule is the opposite way round from post_agent_run's. Only a 500 is
-# retried -- uvicorn answers on the port a moment before the workflow runtime will
-# accept a new instance, and a run posted into that window comes back 500 with
-# "failed to create workflow instance: context canceled". A 000 is never retried: on
-# the armed call it is the crash itself, and the process a retry would reach is gone.
+# One call, no retry, for the same reason post_agent_run has none: the 500 it used to
+# retry past was the startup race, and the caller now waits for READY_LINE instead of
+# "Uvicorn running". A 500 here is a failure to report, not a wait to sit out.
 post_crash_run() {
-  local port="$1" body="$2" out="$3" timeout="$4" code giveup
-  giveup=$(( $(date +%s) + RETRY_DEADLINE ))
-  while :; do
-    code="$(curl -s -o "$out" -w '%{http_code}' --max-time "$timeout" \
-      -H 'Content-Type: application/json' \
-      -d "$body" \
-      "http://localhost:$port/crash/run")" || code=000
-    [ "$code" = 500 ] || break
-    [ "$(date +%s)" -ge "$giveup" ] && break
-    sleep 5
-  done
+  local port="$1" body="$2" out="$3" timeout="$4" code
+  code="$(curl -s -o "$out" -w '%{http_code}' --max-time "$timeout" \
+    -H 'Content-Type: application/json' \
+    -d "$body" \
+    "http://localhost:$port/crash/run")" || code=000
   printf '%s' "$code"
 }
 
@@ -115,8 +107,8 @@ run_demo2() {
 
   # ---------------------------------------------------------------- the crash ----
   start_agent "$DEMO" "$RUN_FILE" "$PORT" "$LOG_BEFORE"
-  wait_for_log "Uvicorn running" "$BOOT_TIMEOUT"
-  echo "PASS: app is serving on port $PORT"
+  wait_for_log "$READY_LINE" "$BOOT_TIMEOUT"
+  echo "PASS: app accepts runs on port $PORT"
 
   out="$(mktemp)"
   body="$(printf '{"id": "%s", "prompt": "%s", "kill_after_seconds": %s}' \
@@ -146,8 +138,8 @@ run_demo2() {
   # Same run file, same project, same workflow instance. Nothing is replayed by this
   # script: the Diagrid scheduler hands the unfinished work to the new worker.
   start_agent "$DEMO" "$RUN_FILE" "$PORT" "$LOG_AFTER"
-  wait_for_log "Uvicorn running" "$BOOT_TIMEOUT"
-  echo "PASS: app is serving again on port $PORT"
+  wait_for_log "$READY_LINE" "$BOOT_TIMEOUT"
+  echo "PASS: app accepts runs again on port $PORT"
 
   wait_for_log 'TOOL 3 order_repair' "$RESUME_TIMEOUT"
   echo "PASS: the run resumed by itself and reached TOOL 3"

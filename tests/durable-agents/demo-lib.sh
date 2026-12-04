@@ -14,6 +14,13 @@
 # Path of the log the running demo writes to. Set by start_agent.
 AGENT_LOG=""
 
+# The line the demo prints when its workflow backend will really accept a run, and the
+# only line worth waiting for before posting. "Uvicorn running" is earlier and means
+# less: the port answers before the backend accepts creates, and a run posted into that
+# gap comes back 500 "failed to create workflow instance: context canceled".
+# Every demo app prints exactly this text. See announce_when_ready in its app.py.
+READY_LINE="READY: damage-control accepts runs"
+
 # start_agent <demo-dir> <run-file> <port> <log-file>
 # Starts `diagrid dev run` in the background and arranges for lib.sh's stop_demo to
 # stop it. This mirrors lib.sh's start_demo, which starts `dapr run` instead: these
@@ -23,7 +30,7 @@ start_agent() {
   [ -d "$demo_dir" ] || die "demo dir $demo_dir does not exist"
   # This function cds into the demo folder, so a relative log path would be written
   # somewhere other than where the caller then waits and reads. That failure surfaces
-  # as "'Uvicorn running' did not appear in the run log within 300s", which points
+  # as "'READY: ...' did not appear in the run log within 300s", which points
   # nowhere near the cause; say it now instead.
   case "$log" in
     /*|[A-Za-z]:[/\\]*) ;;
@@ -80,23 +87,15 @@ json_string() {
 
 # post_agent_run <port> <task> <out-file> <run-timeout>
 # Posts a fault report and leaves the body in <out-file>. Prints the HTTP status.
-# Uvicorn answers on the port a moment before the workflow runtime will accept a new
-# instance, and a run posted into that window comes back 500 with "failed to create
-# workflow instance: context canceled". So a non-200 is retried until RETRY_DEADLINE
-# seconds have passed; a 200 is the answer, whether the run succeeded or failed, and
-# is never retried -- each retry would be another call to OpenAI.
-RETRY_DEADLINE=90
+# One call, no retry. There used to be a retry loop here for exactly one reason: the
+# startup race, which the caller now waits out by waiting for READY_LINE instead of
+# "Uvicorn running". Retrying past a 500 would hide the race coming back, and a learner
+# posting by hand gets no retry either -- so if this fails, the demo failed.
 post_agent_run() {
-  local port="$1" task="$2" out="$3" run_timeout="$4" code giveup
-  giveup=$(( $(date +%s) + RETRY_DEADLINE ))
-  while :; do
-    code="$(curl -s -o "$out" -w '%{http_code}' --max-time "$run_timeout" \
-      -H 'Content-Type: application/json' \
-      -d "{\"task\": \"$task\"}" \
-      "http://localhost:$port/agent/run")" || code=000
-    [ "$code" = 200 ] && break
-    [ "$(date +%s)" -ge "$giveup" ] && break
-    sleep 5
-  done
+  local port="$1" task="$2" out="$3" run_timeout="$4" code
+  code="$(curl -s -o "$out" -w '%{http_code}' --max-time "$run_timeout" \
+    -H 'Content-Type: application/json' \
+    -d "{\"task\": \"$task\"}" \
+    "http://localhost:$port/agent/run")" || code=000
   printf '%s' "$code"
 }
