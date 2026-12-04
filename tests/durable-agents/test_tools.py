@@ -20,6 +20,7 @@ from conftest import discovered_app_dirs, import_app, names
 
 APP_DIRS: list[str] = [
     "langgraph/demo1-damage-control/damage-control",
+    "langgraph/demo2-crash-recovery/damage-control",
 ]
 
 
