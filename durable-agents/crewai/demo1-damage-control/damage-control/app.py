@@ -12,10 +12,12 @@ one of them, so killing this process halfway through resumes at the activity it
 was on -- which is what demo 2 is about.
 
 That is the one place this demo is not a transcription of the LangGraph one.
-LangGraph's runner records one ``execute_node_activity`` per graph node, so a
-model turn that asks for two tools at once becomes a single checkpoint covering
-both. CrewAI's records one activity per tool call however the model batches them.
-Same lesson, finer grain.
+LangGraph's runner records one activity per *graph node*, named after the node --
+open that demo in the Console and the steps read ``officer`` and ``tools``, which
+are the names its author gave them. A model turn asking for two tools at once runs
+them both inside one ``tools`` node, which is one checkpoint. CrewAI records one
+activity per tool call, always, however the model batches them. Same lesson, finer
+grain.
 
 Start it with the run file next to this folder, not by hand:
 
