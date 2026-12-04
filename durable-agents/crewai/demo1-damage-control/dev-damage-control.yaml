@@ -1,0 +1,13 @@
+version: 1
+common:
+  appLogDestination: console
+apps:
+  - appID: damage-control
+    appDirPath: ./damage-control
+    appPort: 5601
+    # `uv run` from the app folder, so the app starts in its own virtualenv and
+    # uv installs the dependencies on the first run. A bare `python` would be
+    # whichever interpreter happens to be on the path, which has none of them.
+    command: ["uv", "run", "python", "app.py"]
+    env:
+      APP_PORT: "5601"

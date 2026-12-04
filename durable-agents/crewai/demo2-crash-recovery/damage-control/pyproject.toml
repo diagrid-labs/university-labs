@@ -1,0 +1,31 @@
+[project]
+name = "damage-control"
+version = "0.1.0"
+description = "The ISV Meridian's damage-control officer surviving a crash, as a durable CrewAI agent on Diagrid."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # The diagrid package brings the DaprWorkflowAgentRunner that turns the CrewAI
+    # agent loop into a durable Dapr Workflow: one call_llm_activity per model turn
+    # and one execute_tool_activity per tool call.
+    "diagrid[crewai]==0.5.5",
+    # diagrid asks for dapr>=1.19.0; the repo pins the Dapr SDK exactly, so a
+    # `uv lock --upgrade` cannot move the runtime under the demo without a diff.
+    # It is also where dapr.ext.workflow's DaprWorkflowClient comes from, which
+    # app.py uses to attach to a run that is already there.
+    "dapr==1.19.0",
+    # diagrid[crewai] asks for crewai>=1.15.39,<1.16. Pinned exactly here for the same
+    # reason the Dapr SDK is: the agent loop, and with it the tool sequence this track
+    # measures, belongs to this version of CrewAI.
+    "crewai==1.15.49",
+    # Demo 1 gets fastapi, uvicorn and pydantic for free, because runner.serve()
+    # imports them. This demo builds its own FastAPI app for the /crash routes and
+    # imports all three itself, so it asks for them by name rather than relying on
+    # another package's dependency staying what it is today.
+    # LangGraph's copy of this demo pins pydantic==2.13.5. CrewAI 1.15.49 asks for
+    # pydantic>=2.11.9,<2.13, so this one pins the newest version both accept. The
+    # pin is still exact, and it is the version demo 1 resolves to as well, so the
+    # two CrewAI demos run the same pydantic.
+    "fastapi==0.165.1",
+    "uvicorn==0.55.0",
+    "pydantic==2.12.5",
+]

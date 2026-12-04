@@ -19,6 +19,8 @@ import pytest
 from conftest import discovered_app_dirs, import_app, names
 
 APP_DIRS: list[str] = [
+    "crewai/demo1-damage-control/damage-control",
+    "crewai/demo2-crash-recovery/damage-control",
     "langgraph/demo1-damage-control/damage-control",
     "langgraph/demo2-crash-recovery/damage-control",
 ]
