@@ -42,8 +42,12 @@ start_agent() {
   mkdir -p "$(dirname "$log")"
   : >"$log"
   cd "$demo_dir" || die "cannot cd to $demo_dir"
-  # `uv run` so the CLI runs with the demo's toolchain, as the README tells the
-  # learner to start it. The run file's own command re-enters uv in the app folder.
+  # The README's command is a plain `diagrid dev run -f <file> --approve`, and that is
+  # what was verified by hand against all three frameworks. The `uv run` in front here is
+  # the form these scripts have always used and every smoke run has passed on; it reaches
+  # the same CLI, because the Diagrid CLI is not one of the demo's dependencies and there
+  # is no uv project in the demo folder to put it in. Either form works. Don't read this
+  # line as the one to copy -- the README's is.
   uv run diagrid dev run -f "$run_file" --approve >"$log" 2>&1 &
   DEMO_PID=$!
   trap "stop_demo '$demo_dir'" EXIT

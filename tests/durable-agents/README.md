@@ -88,9 +88,11 @@ bash tests/durable-agents/run-all.sh                # every framework, demos 1 a
 bash tests/durable-agents/run-all.sh --framework langgraph
 ```
 
-`run-all.sh` skips a demo whose `smoke-demo<N>.sh` does not exist yet and says so, and so does
-a smoke script whose framework has no demo folder yet. Smoke scripts take the framework as
-their first argument and source `lib.sh` and `demo-lib.sh`.
+Both smoke scripts and all three frameworks' demos exist, so `run-all.sh` now treats a
+missing `smoke-demo<N>.sh` as a FAIL rather than the SKIP it was while they were being
+written: a lost file must not report green. A smoke script whose framework has no demo
+folder still SKIPs, which is the one case left that means "not written yet". Smoke scripts
+take the framework as their first argument and source `lib.sh` and `demo-lib.sh`.
 
 The parity tests need neither a key nor a project, so they run in a fraction of a second:
 

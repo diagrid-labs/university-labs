@@ -3,8 +3,13 @@
 # Usage: run-all.sh [--framework crewai|langgraph|strands]
 # Needs OPENAI_API_KEY and a Diagrid login or DIAGRID_API_KEY. A smoke script that cannot
 # run exits with lib.sh's SKIP_EXIT, and the summary shows SKIP with the reason, so a
-# skipped run is never read as a pass. A demo without a smoke script yet is a SKIP too.
+# skipped run is never read as a pass.
 # Exits non-zero only if something FAILed.
+#
+# All three frameworks and both demos exist, so a missing smoke script is a FAIL and not
+# a SKIP: there is no work in progress left for it to mean. It used to be a SKIP while the
+# demos were being written, and leaving it that way would let a broken checkout -- a lost
+# file, a bad merge -- report six green lines and exit 0.
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
 SKIP_EXIT=75 # keep in step with lib.sh
@@ -36,9 +41,10 @@ for fw in $FRAMEWORKS; do
     script="$DIR/smoke-demo$demo.sh"
     reason=""
     if [ ! -f "$script" ]; then
-      result="SKIP"
-      reason="smoke-demo$demo.sh does not exist yet"
-      echo "SKIP: $reason"
+      result="FAIL"
+      reason="smoke-demo$demo.sh is missing from $DIR"
+      FAILED=1
+      echo "FAIL: $reason"
     else
       bash "$script" "$fw" 2>&1 | tee "$OUT"
       rc="${PIPESTATUS[0]}"

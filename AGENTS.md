@@ -19,9 +19,12 @@ Learners read this code, so clarity matters more than cleverness. Every demo mus
 | `workflow-aspire/` | Empty workspace for the Aspire track. Learners create `MeridianDiagnostics` here, so no code is committed |
 | `agents/` | The Dapr Agents track (Python only): demos adapted from `dapr/dapr-agents` v1.1.1 quickstarts, shared components in `agents/python/resources/` |
 | `deepagents/`, `langgraph/`, `MAF/` | AI agent tracks: one app per framework, made durable with Dapr Workflow |
+| `durable-agents/` | The Durable Agents track (Python only): the same damage-control agent in three agent frameworks (`langgraph/`, `crewai/`, `strands/`), two demos each. **Runs against Diagrid, not a local Dapr** |
 | `tests/<track>/` | Smoke tests for the building-block tracks (`run-all.sh`, `smoke-demoN.sh`, `lib.sh`, and a script that starts the track's container) |
 | `docs/superpowers/` | Design specs, implementation plans and research notes per track |
 | `data/` | Pre-baked GitHub issue and PR snapshots used by the agent tracks |
+
+**`durable-agents/` breaks two of this repo's habits, on purpose.** Its second level is an agent *framework* (`langgraph/`, `crewai/`, `strands/`) where every other track has a language, because the track's whole subject is what the framework does to the agent loop; and it is the only track with no local-Dapr path at all — no `dapr.yaml`, no `dapr run -f .`, no `dapr init`. It runs against a Diagrid project with `diagrid dev run -f <file> --approve` and nothing else. Don't add a local-Dapr fallback to it, and don't copy its layout into a building-block track.
 
 **`pubsub/` and `bindings/` are the reference tracks.** They are the most recent and most consistent. When you add a track or a demo, copy their structure, naming and idioms. For TypeScript, `workflow/` is the reference: it is the only track with a TypeScript version. Don't copy the older tracks: `secrets/` still targets Dapr 1.18. Don't upgrade an older track unless you're asked to.
 
@@ -53,7 +56,7 @@ Learners read this code, so clarity matters more than cleverness. Every demo mus
 
 - **Folder names follow each language's conventions.** .NET uses PascalCase (`Demo1-CronTrigger/Engineering`). Python, Java and TypeScript use kebab-case (`demo1-cron-trigger/engineering`), and their app folder names are the app IDs.
 - **The languages match.** The same demo in each language has the same app IDs, app ports, Dapr HTTP ports, component names, endpoints, JSON contract (keys, key order, error bodies) and log lines. The README is written once for all of the track's languages, and the smoke tests assert on these values.
-- **Ports.** Each track has its own range, and one demo runs at a time. Pub/sub apps use 5101–5103 with Dapr HTTP ports 3510–3512. Bindings apps use 5201–5202 with 3520–3521. Workflow apps use 5301 with 3530 (and Dapr gRPC port 50330, which the workflow SDKs use). Actors apps use 5401 with 3540, Dapr gRPC 50340, and .NET's actor channel on 5402. Agents apps use 5501–5502 with 3550–3552. A new track takes the next block (56xx and 356x).
+- **Ports.** Each track has its own range, and one demo runs at a time. Pub/sub apps use 5101–5103 with Dapr HTTP ports 3510–3512. Bindings apps use 5201–5202 with 3520–3521. Workflow apps use 5301 with 3530 (and Dapr gRPC port 50330, which the workflow SDKs use). Actors apps use 5401 with 3540, Dapr gRPC 50340, and .NET's actor channel on 5402. Agents apps use 5501–5502 with 3550–3552. Durable Agents apps use 5601 and **no Dapr HTTP port**: that track runs against Diagrid, so there is no local sidecar to call. A new track takes the next block (57xx and 357x).
 - **Components.** Components shared by every demo in a language go in `<lang>/resources/`. A demo's own components and subscriptions go in `<demo>/resources/`. Apps only use a component's name, such as `pubsub` or `ship-db`, and never the technology behind it. That keeps the swap-the-provider demos honest.
 - **A theme.** Each track tells a small story with fictional names, for example orders in pub/sub and a starship's engineering deck in bindings. Keep the names fictional. Don't use trademarked characters or ships.
 - **Order of work.** A new track starts with a spec in `docs/superpowers/specs/` and a plan in `docs/superpowers/plans/`. The README and smoke tests are part of the track, not extras.
@@ -80,7 +83,7 @@ apps:
 - Set `daprHTTPPort` explicitly, because the README's `curl` commands and the smoke tests use it.
 - An app that only calls its sidecar, such as a streaming subscriber or a one-shot agent, has no `appPort`.
 - The command per language: .NET `["dotnet", "run", "--urls", "http://localhost:<port>"]`, Python `["uv", "run", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", "<port>"]` (or `["uv", "run", "python", "<script>.py"]` for a script), Java `["mvn", "-q", "spring-boot:run"]` with `server.port` set in `application.properties`, TypeScript `["npm", "start"]` with `"start": "tsx app.ts"` in `package.json`.
-- `MAF/PrDigest` is a .NET Aspire app, and its AppHost starts the sidecars, so it has no `dapr.yaml`. `langgraph/supply_chain_auditor/supply-chain-auditor-langgraph.yaml` is a Diagrid Catalyst file for `diagrid dev run`. The local Dapr run file next to it is `dapr.yaml`.
+- `MAF/PrDigest` is a .NET Aspire app, and its AppHost starts the sidecars, so it has no `dapr.yaml`. `langgraph/supply_chain_auditor/supply-chain-auditor-langgraph.yaml` is a Diagrid Catalyst file for `diagrid dev run`. The local Dapr run file next to it is `dapr.yaml`. Every demo in `durable-agents/` has a Diagrid run file (`dev-damage-control.yaml`, `dev-crash-recovery.yaml`) and no `dapr.yaml` at all: it sets `appLogDestination: console`, no `daprHTTPPort`, and its command is `["uv", "run", "python", "app.py"]` because the app's `pyproject.toml` is in the app folder, not the demo folder.
 
 ## Versions
 
@@ -172,6 +175,7 @@ Write each language the way a developer of that language would, not as a transla
 - The smoke tests start each demo with `dapr run -f`, so they also exercise the run file.
 - Failure paths aren't covered by the smoke tests. Check them by hand, for example by stopping the backing container, and note the result in the PR.
 - The agent tracks have their own READMEs, `RUNBOOK.md` and tests, and need an OpenAI key.
+- `tests/durable-agents/` is the one exception to "the smoke tests start each demo with `dapr run -f`": it starts each demo with `diagrid dev run`, and every run creates a throwaway Diagrid project and deletes it again, so it needs an OpenAI key **and** a Diagrid login (`diagrid login`, or `DIAGRID_API_KEY`). Without either it prints `SKIP:` and exits 75.
 
 ## Conventions for docs and commits
 
