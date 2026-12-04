@@ -136,6 +136,11 @@ by the shape of its response, and the three differ:**
 | CrewAI | `iterations`, the number of model turns | yes — fewer turns than tools + 1 | `n/a` |
 | Strands | `result` and a flat `tool_calls` list, no turn count | `n/a` | `n/a` |
 
+The `turns` column is one measurement in all three, not one header over two: **model
+turns, counting the turn that writes the final answer**, so a clean three-tool run reads
+4 whichever framework produced it. `stability_report.py` prints that definition under
+every table it writes, because the tables get read side by side.
+
 Strands' body records every tool call the run made but never which model turn asked for it,
 and carries no turn count anywhere, so neither half can be read out of it. The turn count
 does exist — one `strands_call_model` step per turn in the workflow history, visible in the

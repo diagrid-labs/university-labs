@@ -23,9 +23,9 @@ Two numbers come out of it, and they are not equally portable:
   shape**, and the three ship three shapes. Each is read for what it really carries,
   and nothing is inferred past that:
 
-  - **LangGraph** answers with ``output.messages[*]``. Every assistant message with
-    ``tool_calls`` is one model turn, so both halves are readable: whether a turn
-    batched, and how wide the widest one was.
+  - **LangGraph** answers with ``output.messages[*]``. Every assistant message is one
+    model turn, so both halves are readable: whether a turn batched, and how wide the
+    widest one was.
   - **CrewAI** answers with ``final_response``, ``iterations`` and ``status``, and no
     message history at all -- there is nothing to walk. But ``iterations`` counts the
     passes of the agent loop, which is the number of model turns, and a clean run of
@@ -42,6 +42,17 @@ Two numbers come out of it, and they are not equally portable:
   When a shape settles nothing, this reports ``n/a`` rather than ``0``: an unparsed
   field and a measured zero look the same on the page, and the zero is the answer a
   reader is hoping for, which is exactly how a wrong number gets believed.
+
+**The ``turns`` column is one measurement, not one header over two.** LangGraph's count
+and CrewAI's ``iterations`` are both "model turns, including the turn that writes the
+final answer", so a clean three-tool run reads 4 in either. That cost one line: the
+LangGraph parse counts every assistant message rather than only the ones carrying
+``tool_calls``, which used to make the same run read 3 there and 4 here -- a difference
+no reader could see, in tables that get printed side by side. ``batched`` is derived
+before any of that and is unaffected: for LangGraph from the widest turn, for CrewAI
+from ``iterations`` against CrewAI's own convention, which this did not change.
+``TURNS_LEGEND`` prints the definition under every table, so the header is defined on
+the page and not only here.
 """
 
 from __future__ import annotations
@@ -57,6 +68,20 @@ EXPECTED_ORDER = "123"
 # point of saying n/a instead of 0.
 NOT_MEASURED = "n/a - no turn count in this response shape (no messages, no iterations)"
 NOT_MEASURED_WIDEST = "n/a - iterations says whether a turn batched, not how wide"
+# Printed under the table. A column header that means one thing in one framework's
+# report and another thing in the next one's is worse than no column, because the two
+# tables get read side by side -- so the header is defined on the page rather than in
+# this file's source. The definition below is what both parses are normalised to:
+# LangGraph's count includes the assistant message that carries no tool call, and
+# CrewAI's `iterations` already did. A clean three-tool run reads 4 in both.
+TURNS_LEGEND = (
+    "turns    = model turns: one per call to the model, including the turn that writes\n"
+    "           the final answer. A clean three-tool run is 4. '-' means this response\n"
+    "           shape carries no turn count.\n"
+    "max/turn = tool calls in the widest single turn; '-' when the body has no\n"
+    "           per-turn records to measure it from.\n"
+    "batched  = did any one turn ask for more than one tool; '-' when it cannot be told."
+)
 
 
 def read(path: pathlib.Path) -> str:
@@ -117,9 +142,15 @@ def main() -> int:
                 for message in messages if isinstance(messages, list) else []:
                     if not isinstance(message, dict) or message.get("type") != "ai":
                         continue
+                    # Every assistant message is one model turn, whether or not it
+                    # asked for a tool. Counting only the tool-calling ones would
+                    # leave out the turn that writes the final answer -- and
+                    # CrewAI's `iterations` counts that turn, so the two numbers
+                    # would be off by one from each other in the same column. See
+                    # TURNS_LEGEND.
+                    turns += 1
                     calls = message.get("tool_calls")
                     if isinstance(calls, list) and calls:
-                        turns += 1
                         max_calls = max(max_calls, len(calls))
                 value = body.get("iterations")
                 # `not isinstance(value, bool)`: True is an int in Python, and a field
@@ -168,6 +199,9 @@ def main() -> int:
         shown_batched = "-" if run_batched is None else ("yes" if run_batched else "no")
         print(f"{n:>3} {code:>4} {status:<20} {order:<8} {shown_turns:>5} "
               f"{shown_widest:>8} {shown_batched:>7}  {'yes' if ok else 'NO'}")
+
+    print()
+    print(TURNS_LEGEND)
 
     print()
     print(f"clean runs (three tools, once each, in order, workflow_completed): {clean}/{runs}")
