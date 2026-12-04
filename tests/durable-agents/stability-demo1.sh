@@ -78,19 +78,26 @@ LOG="$OUT/run.log"
 # The temperature line is labelled "declared" and the label is load-bearing. All this
 # function can see is what the source asks for. Whether the framework's runner forwards
 # that to the model is the runner's business and is not visible from here -- measured on
-# diagrid 0.5.5: LangGraph passes it straight to ChatOpenAI, while CrewAI's
-# call_llm_activity calls litellm with the model name, the messages and the tool
-# definitions and nothing else, so a CrewAI run declaring 0 is not a run at 0. A file
-# that said plain "temperature: 0" would be stating, as measured evidence, a fact about
-# the model call that nobody measured. Hence the name, and the note under it.
+# diagrid 0.5.5: LangGraph passes it straight to ChatOpenAI and Strands merges it into
+# the OpenAI request body itself, while CrewAI's call_llm_activity calls litellm with the
+# model name, the messages and the tool definitions and nothing else, so a CrewAI run
+# declaring 0 is not a run at 0. A file that said plain "temperature: 0" would be stating,
+# as measured evidence, a fact about the model call that nobody measured for one of the
+# three. Hence the name, and the note under it.
 write_context() {
   local app="$DEMO/damage-control/app.py" model temperature commit
   model="$(sed -n 's/^MODEL *= *"\(.*\)"/\1/p' "$app" 2>/dev/null | head -n 1)"
   # Comments stripped before the search, so a sentence *about* temperature cannot supply
   # the value. CrewAI's app.py carries a comment explaining why its declared temperature
   # does not reach the model, and that comment contains the string this looks for.
+  #
+  # Both spellings, because the three demos write it two ways: `temperature=0` as a
+  # keyword argument (LangGraph, CrewAI) and `"temperature": 0` inside the params dict
+  # Strands hands its model object. Matching only the first recorded "unknown" for
+  # Strands -- a blank where there is a real, and in that framework actually applied,
+  # value.
   temperature="$(sed 's/#.*//' "$app" 2>/dev/null \
-    | sed -n 's/.*temperature=\([0-9.]*\).*/\1/p' | head -n 1)"
+    | sed -n 's/.*temperature"\{0,1\}[:=][[:space:]]*\([0-9.][0-9.]*\).*/\1/p' | head -n 1)"
   commit="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   [ -z "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ] || commit="$commit (dirty)"
   {

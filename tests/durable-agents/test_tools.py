@@ -23,6 +23,8 @@ APP_DIRS: list[str] = [
     "crewai/demo2-crash-recovery/damage-control",
     "langgraph/demo1-damage-control/damage-control",
     "langgraph/demo2-crash-recovery/damage-control",
+    "strands/demo1-damage-control/damage-control",
+    "strands/demo2-crash-recovery/damage-control",
 ]
 
 

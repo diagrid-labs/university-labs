@@ -127,10 +127,22 @@ cd tests/durable-agents && uv run python stability_report.py .stability/langgrap
 ```
 
 It also reports whether the model ever asked for more than one tool in a single turn, which
-is what demo 2's crash lesson rests on — **for LangGraph only**. That number is read out of
-LangGraph's response schema, so for CrewAI and Strands it prints `n/a` rather than `0` until
-someone teaches `stability_report.py` their shapes. An unparsed field and a measured zero
-look identical on the page, and zero is the answer you were hoping for.
+is what demo 2's crash lesson rests on. **How much of that each framework can answer is set
+by the shape of its response, and the three differ:**
+
+| Framework | Response carries | Did a turn batch? | Widest turn? |
+|---|---|---|---|
+| LangGraph | `output.messages[*]`, one entry per model turn | yes | yes |
+| CrewAI | `iterations`, the number of model turns | yes — fewer turns than tools + 1 | `n/a` |
+| Strands | `result` and a flat `tool_calls` list, no turn count | `n/a` | `n/a` |
+
+Strands' body records every tool call the run made but never which model turn asked for it,
+and carries no turn count anywhere, so neither half can be read out of it. The turn count
+does exist — one `strands_call_model` step per turn in the workflow history, visible in the
+Console — but the probe does not save that, and the script will not report a number it does
+not have. Where a shape settles nothing the field prints `n/a` rather than `0`: an unparsed
+field and a measured zero look identical on the page, and zero is the answer you were
+hoping for.
 
 The clean-runs fraction has no such caveat: it comes from the HTTP status, the top-level
 `type` field and the order of the `TOOL` lines in the app's own log, which every framework

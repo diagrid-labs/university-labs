@@ -1,0 +1,25 @@
+[project]
+name = "damage-control"
+version = "0.1.0"
+description = "The ISV Meridian's damage-control officer, as a durable Strands agent on Diagrid."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # The diagrid package brings the DaprWorkflowAgentRunner that turns the Strands
+    # agent loop into a durable Dapr Workflow: one strands_call_model per model turn
+    # and one strands_execute_tool per tool call, plus strands_load_history and
+    # strands_save_history around the loop.
+    #
+    # The `strands` extra already pulls `openai`, so `strands-agents[openai]` is not
+    # needed to construct OpenAIModel -- checked: `diagrid[strands]==0.5.5` asks for
+    # `openai>=2.33.0` by name, and `from strands.models.openai import OpenAIModel`
+    # imports cleanly with only this list installed. The `[openai]` extra would add
+    # aws-bedrock-token-generator, which this demo never touches.
+    "diagrid[strands]==0.5.5",
+    # diagrid asks for dapr>=1.19.0; the repo pins the Dapr SDK exactly, so a
+    # `uv lock --upgrade` cannot move the runtime under the demo without a diff.
+    "dapr==1.19.0",
+    # diagrid[strands] asks for strands-agents>=1.38.0, open at the top. Pinned
+    # exactly here for the same reason the Dapr SDK is: the agent loop, and with it
+    # the tool sequence this track measures, belongs to this version of Strands.
+    "strands-agents==1.69.0",
+]
