@@ -147,11 +147,21 @@ def remove_readiness_probe(client: DaprWorkflowClient) -> None:
     """
     try:
         client.terminate_workflow(READY_PROBE_ID)
-        client.wait_for_workflow_completion(
-            READY_PROBE_ID,
-            fetch_payloads=False,
-            timeout_in_seconds=READY_TIDY_TIMEOUT_SECONDS,
-        )
+        try:
+            client.wait_for_workflow_completion(
+                READY_PROBE_ID,
+                fetch_payloads=False,
+                timeout_in_seconds=READY_TIDY_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            # The wait gives the purge its best chance; it does not get to veto it.
+            # A terminate that has not landed inside the budget may well have landed by
+            # the time the purge call arrives, and a purge refused on an instance that
+            # is still running costs one call and ends up in the NOTE below. Skipping
+            # the purge guarantees the leftover instance this function exists to
+            # prevent -- and purging without any wait at all, which is what this code
+            # did before the wait was added, won that race on every run it was tried on.
+            pass
         client.purge_workflow(READY_PROBE_ID)
     except Exception as error:  # noqa: BLE001 - a leftover probe is untidy, not fatal
         print(
@@ -215,6 +225,18 @@ if __name__ == "__main__":
     # not have one: serve() calls _setup_telemetry() before its lifespan starts the
     # runtime, and starting the runtime early would open its gRPC channel ahead of that
     # instrumentation and lose this demo's traces. serve()'s ordering is left alone.
+    #
+    # The line below is the one demo 2 writes too, word for word, and it is worth
+    # knowing what it is not. DaprWorkflowClient opens its gRPC channel in its
+    # constructor, so this one is opened before serve() instruments gRPC, where demo 2's
+    # is opened after. That difference is the probe's own throwaway channel and nothing
+    # else -- the agent's traces come from the runtime the lifespan starts, which is
+    # instrumented in both demos. It is left as it is on purpose: the only way to
+    # instrument this channel here would be to call _setup_telemetry() before it, and
+    # serve() would then call it a second time. setup_telemetry() is not idempotent --
+    # the second call builds a TracerProvider that OpenTelemetry refuses to install,
+    # warns about and leaves with its exporter thread running. One stray span is a
+    # better trade than that.
     threading.Thread(
         target=announce_when_ready, args=(DaprWorkflowClient(),), daemon=True
     ).start()

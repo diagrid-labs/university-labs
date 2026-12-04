@@ -203,11 +203,21 @@ def remove_readiness_probe(client: DaprWorkflowClient) -> None:
     """
     try:
         client.terminate_workflow(READY_PROBE_ID)
-        client.wait_for_workflow_completion(
-            READY_PROBE_ID,
-            fetch_payloads=False,
-            timeout_in_seconds=READY_TIDY_TIMEOUT_SECONDS,
-        )
+        try:
+            client.wait_for_workflow_completion(
+                READY_PROBE_ID,
+                fetch_payloads=False,
+                timeout_in_seconds=READY_TIDY_TIMEOUT_SECONDS,
+            )
+        except TimeoutError:
+            # The wait gives the purge its best chance; it does not get to veto it.
+            # A terminate that has not landed inside the budget may well have landed by
+            # the time the purge call arrives, and a purge refused on an instance that
+            # is still running costs one call and ends up in the NOTE below. Skipping
+            # the purge guarantees the leftover instance this function exists to
+            # prevent -- and purging without any wait at all, which is what this code
+            # did before the wait was added, won that race on every run it was tried on.
+            pass
         client.purge_workflow(READY_PROBE_ID)
     except Exception as error:  # noqa: BLE001 - a leftover probe is untidy, not fatal
         print(
@@ -281,7 +291,11 @@ async def lifespan(_app: FastAPI):
     try/finally is serve()'s too: without it an exception or a cancellation through the
     yield would skip the shutdown entirely. serve()'s other two startup calls are made
     at module level above, next to the comment explaining why they are there and not
-    here. Nothing serve() does is left out.
+    here. That is every part of serve()'s *startup and shutdown* accounted for. Its
+    routes are a different matter: serve() also registers POST /agent/run, GET
+    /agent/run/{id} and, when it is given pub/sub arguments, a Dapr subscription
+    endpoint. This demo registers none of them and offers /crash/run instead, which is
+    the whole reason it builds its own app -- see the module docstring.
 
     The runtime being up is still not the same as the backend accepting runs, and
     nothing here can wait for that: `diagrid dev run` only finishes wiring the app
@@ -291,8 +305,20 @@ async def lifespan(_app: FastAPI):
     daemon thread that outlives this function, and announces itself when it succeeds.
     """
     runner.start()
+    # The line below is the one demo 1 writes too, word for word, and it is worth
+    # knowing what it is not. DaprWorkflowClient opens its gRPC channel in its
+    # constructor, so this one is opened after _setup_telemetry() instrumented gRPC,
+    # where demo 1's -- which cannot call _setup_telemetry() early, because serve()
+    # would then call it a second time -- is opened before. That difference is the
+    # probe's own throwaway channel and nothing else: the agent's traces come from the
+    # runtime runner.start() just started, which is instrumented in both demos.
+    #
+    # Its own client, not the workflow_client above, although that one is right there.
+    # The probe terminates and purges an instance and then ends with the process; the
+    # client /crash/run attaches with has to outlive every call that uses it. Keeping
+    # them apart is why announce_when_ready can be the same function in both demos.
     threading.Thread(
-        target=announce_when_ready, args=(workflow_client,), daemon=True
+        target=announce_when_ready, args=(DaprWorkflowClient(),), daemon=True
     ).start()
     try:
         yield
