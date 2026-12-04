@@ -17,7 +17,14 @@ Two things make that visible rather than merely true:
 This is also the one demo that does not call ``runner.serve()``. serve() builds
 its own FastAPI app with POST /agent/run and GET /agent/run/{id} on it, and there
 is no room on it for the two /crash routes, so this file builds the app itself
-and starts the runner from a lifespan instead. Everything else is demo 1's.
+and starts the runner from a lifespan instead.
+
+Not calling serve() means doing what it does by hand, all of it: ``_setup_telemetry``
+and ``_setup_serve_defaults`` at module level, ``runner.start()`` in the lifespan, and
+``runner.graceful_shutdown()`` in a ``finally``. Each is written out below next to the
+reason it is there. The routes are the only thing about this demo that differs from
+demo 1 -- but they are a real difference, not a cosmetic one, so read the lifespan
+rather than assuming it.
 
 Start it with the run file next to this folder, not by hand:
 
@@ -129,6 +136,21 @@ builder.add_edge("tools", "officer")
 # Module level, so `diagrid dev run` and the tests see the same runner.
 runner = DaprWorkflowGraphRunner(graph=builder.compile(), name=AGENT_NAME)
 
+# The two calls runner.serve() makes for demo 1 before it hands over to uvicorn.
+# _setup_telemetry installs the OpenTelemetry TracerProvider and instruments gRPC --
+# without it this demo would emit no traces where demo 1 does, on the one platform whose
+# Console shows them. _setup_serve_defaults registers the default graph config.
+#
+# They are underscore-prefixed, which is normally a reason to leave them alone. The
+# reason to call them anyway is that the alternative is silently losing demo 1's
+# behaviour, and `diagrid` is pinned to an exact version in uv.lock, so neither can
+# change under this demo without someone deliberately bumping that pin.
+#
+# Here rather than in the lifespan, because instrumenting gRPC only affects channels
+# opened afterwards -- and the workflow client below opens one.
+runner._setup_telemetry()  # noqa: SLF001
+runner._setup_serve_defaults()  # noqa: SLF001
+
 # The runner can schedule a run and follow it, but it has no way to say "attach to
 # the run that is already there", and that is exactly what the call after the
 # restart needs. This client has it: get_workflow_state to see whether the instance
@@ -155,10 +177,46 @@ READY_LINE = f"READY: {AGENT_NAME} accepts runs"
 # the line late rather than early. Waiting a moment first is cheaper than that.
 READY_FIRST_DELAY_SECONDS = 2.0
 READY_RETRY_SECONDS = 2.0
+# After this many refusals in a row the probe starts saying why, and repeats on that
+# cadence. 15 x 2 s is about half a minute: five times the longest healthy wait ever
+# measured (6.1 s), so a normal start never prints it and a stuck one never stays quiet.
+READY_COMPLAIN_EVERY_ATTEMPTS = 15
+# Seconds to let the terminate land before purging. Nothing is waiting on this.
+READY_TIDY_TIMEOUT_SECONDS = 10
 # Unique per process, so a probe left behind by an earlier process -- a terminate or a
-# purge can fail -- can never block this one by owning the ID it wants. This demo is
-# restarted on purpose, so that earlier process is the normal case here.
+# purge can fail -- can never block this one by owning the ID it wants. This demo
+# is restarted on purpose, so that earlier process is the normal case here.
 READY_PROBE_ID = f"readiness-probe-{os.getpid()}"
+
+
+def remove_readiness_probe(client: DaprWorkflowClient) -> None:
+    """Delete the probe instance, and say so in one line when it cannot be deleted.
+
+    The wait between the terminate and the purge is not optional. terminate only
+    *enqueues* a terminate message -- the SDK's own docstring says so and points at this
+    exact wait -- and a purge is legal only on an instance that has reached a terminal
+    state, so without it the purge races a message that may not have been processed.
+
+    Measured with this function disabled: the probe stays in `diagrid workflow list` as
+    `pending` for the life of the project, sitting next to the learner's own run. With
+    it: the list is empty. That is the whole reason it exists.
+    """
+    try:
+        client.terminate_workflow(READY_PROBE_ID)
+        client.wait_for_workflow_completion(
+            READY_PROBE_ID,
+            fetch_payloads=False,
+            timeout_in_seconds=READY_TIDY_TIMEOUT_SECONDS,
+        )
+        client.purge_workflow(READY_PROBE_ID)
+    except Exception as error:  # noqa: BLE001 - a leftover probe is untidy, not fatal
+        print(
+            f"NOTE: could not remove the readiness probe {READY_PROBE_ID}: {error}. "
+            "It is harmless -- it is scheduled ten years out and will never run -- but "
+            "it will show up in the workflow list. Remove it with: "
+            f"diagrid workflow purge --id {AGENT_NAME} --instance-id {READY_PROBE_ID}",
+            flush=True,
+        )
 
 
 def announce_when_ready(client: DaprWorkflowClient) -> None:
@@ -167,13 +225,20 @@ def announce_when_ready(client: DaprWorkflowClient) -> None:
     Only a create can answer that question. A state query is answered long before a
     create is -- measured: `get_workflow_status` came back in 0.1 s while creates were
     still being refused -- so this schedules a throwaway run ten years out, where no
-    worker will ever pick it up, and then terminates and purges it.
+    worker will ever pick it up, and then removes it again.
 
     It runs on a daemon thread and never blocks startup, which is the whole trick: the
     readiness it waits for cannot happen until this app's port is already answering, so
-    a probe that waited inline would deadlock against its own precondition.
+    a probe that waited inline would deadlock against its own precondition. Being a
+    daemon thread it also outlives runner.shutdown() and ends only with the process,
+    which is why everything in here tolerates a client that is going away.
+
+    It never gives up and never kills the app. A refusal that is not transient is the
+    learner's to fix, and exiting would take the explanation off their screen -- so
+    after half a minute of refusals it prints what went wrong instead, and keeps going.
     """
     time.sleep(READY_FIRST_DELAY_SECONDS)
+    attempts = 0
     while True:
         try:
             client.schedule_new_workflow(
@@ -182,17 +247,22 @@ def announce_when_ready(client: DaprWorkflowClient) -> None:
                 start_at=datetime.now(timezone.utc) + timedelta(days=3650),
             )
             break
-        except Exception:  # noqa: BLE001 - any refusal means "not yet"; keep probing
+        except Exception as error:  # noqa: BLE001 - any refusal means "not yet"
+            attempts += 1
+            if attempts % READY_COMPLAIN_EVERY_ATTEMPTS == 0:
+                print(
+                    f"STILL WAITING: the workflow backend has refused {attempts} "
+                    f"attempts to start a run. Last error: {error}. The usual causes "
+                    f"are no agent named {AGENT_NAME} in this project (create it with "
+                    f"`diagrid agent create {AGENT_NAME}`), the wrong project "
+                    "selected, or an expired Diagrid login. Still trying.",
+                    flush=True,
+                )
             time.sleep(READY_RETRY_SECONDS)
-    # Best effort. The probe has already answered the only question it was asked, and a
-    # decade-out instance that outlives the tidy-up costs nothing, so a failure here
-    # must not swallow the line the learner is waiting for.
-    for tidy in (client.terminate_workflow, client.purge_workflow):
-        try:
-            tidy(READY_PROBE_ID)
-        except Exception:  # noqa: BLE001
-            pass
+    # The line first. The question it was asked is answered, and the tidy-up after it is
+    # this thread's business, not the learner's.
     print(READY_LINE, flush=True)
+    remove_readiness_probe(client)
 
 
 # How long POST /crash/run waits for an answer before telling the caller to ask
@@ -207,7 +277,11 @@ async def lifespan(_app: FastAPI):
 
     This is what runner.serve() does for demo 1, written out, because this app owns
     its FastAPI instance. Starting before the yield means uvicorn only opens the
-    port once the runtime is up, so no request can reach an unstarted runner.
+    port once the runtime is up, so no request can reach an unstarted runner. The
+    try/finally is serve()'s too: without it an exception or a cancellation through the
+    yield would skip the shutdown entirely. serve()'s other two startup calls are made
+    at module level above, next to the comment explaining why they are there and not
+    here. Nothing serve() does is left out.
 
     The runtime being up is still not the same as the backend accepting runs, and
     nothing here can wait for that: `diagrid dev run` only finishes wiring the app
@@ -220,8 +294,12 @@ async def lifespan(_app: FastAPI):
     threading.Thread(
         target=announce_when_ready, args=(workflow_client,), daemon=True
     ).start()
-    yield
-    runner.shutdown()
+    try:
+        yield
+    finally:
+        # graceful_shutdown, not shutdown: it is what serve()'s own lifespan calls, and
+        # it is the same idempotent cleanup reached on SIGINT and SIGTERM.
+        await runner.graceful_shutdown()
 
 
 app = FastAPI(lifespan=lifespan)

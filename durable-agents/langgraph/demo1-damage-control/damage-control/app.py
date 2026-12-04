@@ -122,9 +122,45 @@ READY_LINE = f"READY: {AGENT_NAME} accepts runs"
 # the line late rather than early. Waiting a moment first is cheaper than that.
 READY_FIRST_DELAY_SECONDS = 2.0
 READY_RETRY_SECONDS = 2.0
+# After this many refusals in a row the probe starts saying why, and repeats on that
+# cadence. 15 x 2 s is about half a minute: five times the longest healthy wait ever
+# measured (6.1 s), so a normal start never prints it and a stuck one never stays quiet.
+READY_COMPLAIN_EVERY_ATTEMPTS = 15
+# Seconds to let the terminate land before purging. Nothing is waiting on this.
+READY_TIDY_TIMEOUT_SECONDS = 10
 # Unique per process, so a probe left behind by an earlier process -- a terminate or a
 # purge can fail -- can never block this one by owning the ID it wants.
 READY_PROBE_ID = f"readiness-probe-{os.getpid()}"
+
+
+def remove_readiness_probe(client: DaprWorkflowClient) -> None:
+    """Delete the probe instance, and say so in one line when it cannot be deleted.
+
+    The wait between the terminate and the purge is not optional. terminate only
+    *enqueues* a terminate message -- the SDK's own docstring says so and points at this
+    exact wait -- and a purge is legal only on an instance that has reached a terminal
+    state, so without it the purge races a message that may not have been processed.
+
+    Measured with this function disabled: the probe stays in `diagrid workflow list` as
+    `pending` for the life of the project, sitting next to the learner's own run. With
+    it: the list is empty. That is the whole reason it exists.
+    """
+    try:
+        client.terminate_workflow(READY_PROBE_ID)
+        client.wait_for_workflow_completion(
+            READY_PROBE_ID,
+            fetch_payloads=False,
+            timeout_in_seconds=READY_TIDY_TIMEOUT_SECONDS,
+        )
+        client.purge_workflow(READY_PROBE_ID)
+    except Exception as error:  # noqa: BLE001 - a leftover probe is untidy, not fatal
+        print(
+            f"NOTE: could not remove the readiness probe {READY_PROBE_ID}: {error}. "
+            "It is harmless -- it is scheduled ten years out and will never run -- but "
+            "it will show up in the workflow list. Remove it with: "
+            f"diagrid workflow purge --id {AGENT_NAME} --instance-id {READY_PROBE_ID}",
+            flush=True,
+        )
 
 
 def announce_when_ready(client: DaprWorkflowClient) -> None:
@@ -133,13 +169,20 @@ def announce_when_ready(client: DaprWorkflowClient) -> None:
     Only a create can answer that question. A state query is answered long before a
     create is -- measured: `get_workflow_status` came back in 0.1 s while creates were
     still being refused -- so this schedules a throwaway run ten years out, where no
-    worker will ever pick it up, and then terminates and purges it.
+    worker will ever pick it up, and then removes it again.
 
     It runs on a daemon thread and never blocks startup, which is the whole trick: the
     readiness it waits for cannot happen until this app's port is already answering, so
-    a probe that waited inline would deadlock against its own precondition.
+    a probe that waited inline would deadlock against its own precondition. Being a
+    daemon thread it also outlives runner.shutdown() and ends only with the process,
+    which is why everything in here tolerates a client that is going away.
+
+    It never gives up and never kills the app. A refusal that is not transient is the
+    learner's to fix, and exiting would take the explanation off their screen -- so
+    after half a minute of refusals it prints what went wrong instead, and keeps going.
     """
     time.sleep(READY_FIRST_DELAY_SECONDS)
+    attempts = 0
     while True:
         try:
             client.schedule_new_workflow(
@@ -148,23 +191,30 @@ def announce_when_ready(client: DaprWorkflowClient) -> None:
                 start_at=datetime.now(timezone.utc) + timedelta(days=3650),
             )
             break
-        except Exception:  # noqa: BLE001 - any refusal means "not yet"; keep probing
+        except Exception as error:  # noqa: BLE001 - any refusal means "not yet"
+            attempts += 1
+            if attempts % READY_COMPLAIN_EVERY_ATTEMPTS == 0:
+                print(
+                    f"STILL WAITING: the workflow backend has refused {attempts} "
+                    f"attempts to start a run. Last error: {error}. The usual causes "
+                    f"are no agent named {AGENT_NAME} in this project (create it with "
+                    f"`diagrid agent create {AGENT_NAME}`), the wrong project "
+                    "selected, or an expired Diagrid login. Still trying.",
+                    flush=True,
+                )
             time.sleep(READY_RETRY_SECONDS)
-    # Best effort. The probe has already answered the only question it was asked, and a
-    # decade-out instance that outlives the tidy-up costs nothing, so a failure here
-    # must not swallow the line the learner is waiting for.
-    for tidy in (client.terminate_workflow, client.purge_workflow):
-        try:
-            tidy(READY_PROBE_ID)
-        except Exception:  # noqa: BLE001
-            pass
+    # The line first. The question it was asked is answered, and the tidy-up after it is
+    # this thread's business, not the learner's.
     print(READY_LINE, flush=True)
+    remove_readiness_probe(client)
 
 
 if __name__ == "__main__":
-    # start() before serve(), so the probe below has a started runtime to probe. It is
-    # idempotent (`if self._started: return`), so serve()'s own lifespan still calls it.
-    runner.start()
+    # No runner.start() here, deliberately. The probe brings its own client and reads
+    # nothing off the runner but its workflow_name, so it does not need one -- and must
+    # not have one: serve() calls _setup_telemetry() before its lifespan starts the
+    # runtime, and starting the runtime early would open its gRPC channel ahead of that
+    # instrumentation and lose this demo's traces. serve()'s ordering is left alone.
     threading.Thread(
         target=announce_when_ready, args=(DaprWorkflowClient(),), daemon=True
     ).start()

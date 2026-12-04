@@ -40,10 +40,20 @@ has finished wiring the app connection, and a run posted into that gap comes bac
 signal: the first POST was refused on every single run, nine out of nine. On the readiness
 line, with no retry anywhere, it has been clean on every run since.
 
-The app finds the moment by scheduling a throwaway workflow ten years out and terminating
-it — a create, because only a create is refused during the gap; a state query is answered
-in 0.1 s while creates are still failing. It runs on a daemon thread, so it never delays
-startup. See `announce_when_ready` in any demo's `app.py`.
+The app finds the moment by scheduling a throwaway workflow ten years out — a create,
+because only a create is refused during the gap; a state query is answered in 0.1 s while
+creates are still failing. It then terminates that instance, waits for the terminate to
+land, and purges it, so nothing is left in the project's workflow list for a learner to
+trip over. Verified both ways against a live project: with the tidy-up disabled,
+`diagrid workflow list` shows `readiness-probe-<pid>` as `pending`; with it, the list is
+empty. If the tidy-up ever fails, the app prints one `NOTE:` line with the command to
+remove the instance by hand — it does not fail silently.
+
+The probe runs on a daemon thread, so it never delays startup, and it never gives up or
+exits the app. After about half a minute of refusals it prints a `STILL WAITING:` line
+naming the last error and the usual causes — most often `diagrid agent create
+damage-control` not having been run — and keeps probing. See `announce_when_ready` and
+`remove_readiness_probe` in any demo's `app.py`.
 
 The scripts wait on `$READY_LINE` from `demo-lib.sh`, and **neither `post_agent_run` nor
 `post_crash_run` retries**. A retry here would only hide the race coming back, and a
