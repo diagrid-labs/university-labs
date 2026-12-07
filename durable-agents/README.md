@@ -26,8 +26,11 @@ no local-Dapr fallback: no `dapr.yaml`, no `dapr init`, no Docker. The durable w
 backend is the managed one that comes with the project, and the Console is where you look
 at a run.
 
-In Instruqt the sandbox setup script prepares everything below for you. Use this guide to
-run the demos on your own machine.
+In Instruqt the sandbox already has the Diagrid CLI installed and a warmed `uv` cache,
+and the lab's setup script puts your `OPENAI_API_KEY` in place and pre-builds the six demo
+folders' dependencies. That is all it does. Logging the CLI in, creating the project and
+creating the agent are still yours to do, on your own Diagrid account, and the lab's first
+page walks you through them. Use this guide to run the demos on your own machine.
 
 ## Prerequisites
 
@@ -194,13 +197,25 @@ The call blocks for 15 to 20 seconds — it returns when the run is finished —
 Three tools, once each, in the order the prompt asks for. The instance ID in the `🔁` line
 is a link straight into the Console.
 
-LangGraph interleaves two more lines of its own between those, one pair per graph node,
-and the other two frameworks print nothing between the `TOOL` lines:
+LangGraph interleaves two more lines of its own between those, one pair per graph node.
+CrewAI and Strands print no lines of their own between the `TOOL` lines:
 
 ```text
 == APP - damage-control ==   [WORKFLOW] Step 3, pending_nodes=['tools']
 == APP - damage-control ==   [ACTIVITY] Executing node 'tools' as Dapr activity
 ```
+
+What all three frameworks do show in among the `TOOL` lines is the odd 404:
+
+```text
+== APP - damage-control == INFO:     10.0.84.181:0 - "GET / HTTP/1.1" 404 Not Found
+```
+
+That is Diagrid probing the app connection with `GET /`, and no demo in this track serves
+a `/` route, so every probe answers 404. It is not the agent and not the framework, and it
+lands wherever it lands — the captured runs behind this guide carry three per run in each
+of the three frameworks, and in every one of them at least one falls between `TOOL 2` and
+`TOOL 3`. Read past them.
 
 The answer is JSON, and **its shape is the framework's, not the track's.** All three carry
 `instance_id`, `workflow_id` and `type` (`workflow_completed`; a run that failed also
@@ -261,17 +276,31 @@ Stop the demo with Ctrl+C in the `diagrid dev run` terminal.
 
 ## Demo 2: the crash
 
-Same agent, one extra pair of routes. `POST /crash/run` takes the workflow instance ID, so
-you choose the name you will look up in the Console, and `kill_after_seconds` arms the
-crash *inside* the slow tool so it lands at a known point instead of wherever your reflexes
-put it.
+Same agent, different routes. Demo 2 serves exactly two, and they are not demo 1's:
+`POST /crash/run` and `POST /crash/kill`. **`POST /agent/run` and `GET /agent/run/{id}` are
+not on this demo** — those two come from `runner.serve()`, and demo 2 is the one app in the
+track that does not call it: serve() builds a FastAPI app of its own, with no room on it
+for the `/crash` routes, so this demo builds its app by hand instead. So `POST /crash/run`
+is how you start a run here, there is no `GET` to poll one with, and the Console is where
+you watch a run.
+(Posting the same `id` again is how you collect the answer afterwards; that is further
+down.)
+
+`POST /crash/run` takes the workflow instance ID, so you choose the name you will look up
+in the Console, and `kill_after_seconds` arms the crash *inside* the slow tool so it lands
+at a known point instead of wherever your reflexes put it.
 
 ```bash
 cd durable-agents/langgraph/demo2-crash-recovery   # or crewai/, or strands/
 diagrid dev run -f dev-crash-recovery.yaml --approve
 ```
 
-Wait for `READY: damage-control accepts runs` again, then start a run that will die:
+Wait for `READY: damage-control accepts runs` again, then start a run that will die.
+`kill_after_seconds` is counted from the moment `check_power_routing` starts, and that tool
+runs for ten seconds, so the working range is **1 to 9**: the crash has to land while the
+tool is still running or there is nothing in flight to resume. Ask for 10 or more and
+`arm_self_kill` clamps the value to 9 and says so in the log, rather than letting the crash
+land after the tool has returned and the whole lesson read false.
 
 ```bash
 curl -s -X POST localhost:5601/crash/run -H 'Content-Type: application/json' \
@@ -361,8 +390,9 @@ have filed.
 
 ### Crashing it yourself
 
-`kill_after_seconds` is a convenience, not the lesson. Leave it out of the body and the
-run waits for you: `TOOL 2` prints `-- kill the app now (POST /crash/kill) to watch the
+`kill_after_seconds` is a convenience, not the lesson. Leave it out of the body — or send
+`0` or a negative, which this demo reads as the same thing, nothing armed — and the run
+waits for you: `TOOL 2` prints `-- kill the app now (POST /crash/kill) to watch the
 run resume`, and you have its ten seconds to do exactly that, from a second terminal:
 
 ```bash
@@ -479,7 +509,10 @@ share a `session_id`, not the run's own progress.
 Demo 1's whole shape is "three tools, once each, in order", and demo 2's arithmetic rests
 on it, so it was measured rather than hoped for. `tests/durable-agents/stability-demo1.sh`
 posts the same fault report twenty times against one running app and counts the clean
-runs.
+runs. The demo-2 row is a second measurement and a different one: five runs of
+`tests/durable-agents/smoke-demo2.sh <framework>` per framework, each in its own throwaway
+project and each killing the app four seconds into the slow tool, counting the `TOOL` lines
+across the two run logs the crash leaves behind.
 
 | | LangGraph | CrewAI | Strands |
 |---|---|---|---|

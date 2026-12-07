@@ -16,7 +16,7 @@ Run them with:
 from __future__ import annotations
 
 import pytest
-from conftest import discovered_app_dirs, import_app, names
+from conftest import discovered_app_dirs, import_app, load_module, names
 
 APP_DIRS: list[str] = [
     "crewai/demo1-damage-control/damage-control",
@@ -78,6 +78,35 @@ def test_tool_names_are_identical_across_frameworks():
     # The parity rule: same three names, same order, in every app folder.
     assert all(names(d) == ["read_sensor_log", "check_power_routing", "order_repair"]
                for d in APP_DIRS)
+
+
+def test_kill_after_seconds_is_clamped_to_the_slow_tool(capsys):
+    # The track's whole claim is "TOOL 1 once, TOOL 2 twice, TOOL 3 once". It only holds
+    # if the crash lands while check_power_routing is still running. A learner who asks
+    # for 30 would otherwise get a crash after the tool had returned, TOOL 2 once on the
+    # resumed run, and a lesson that reads false with no error anywhere -- so the value
+    # is clamped, and the clamp is announced rather than applied in silence.
+    #
+    # Only demo 2 arms a crash; demo 1's tools.py has no arm_self_kill, which is why this
+    # test walks the demo-2 folders itself instead of taking the parametrized fixture.
+    demo2_dirs = [d for d in APP_DIRS if "/demo2-" in d]
+    assert len(demo2_dirs) == 3, "expected one demo-2 folder per framework"
+
+    for app_dir in demo2_dirs:
+        tools = load_module(app_dir, "tools")
+        assert tools.MAX_KILL_AFTER_SECONDS < tools.SLOW_TOOL_SECONDS
+
+        tools.arm_self_kill(30)
+        assert tools._self_kill_seconds == tools.MAX_KILL_AFTER_SECONDS
+        out = capsys.readouterr().out
+        assert "kill_after_seconds=30" in out, f"{app_dir} clamped silently"
+
+        # A value inside the window is left exactly as asked, and None still disarms.
+        tools.arm_self_kill(4)
+        assert tools._self_kill_seconds == 4
+        assert capsys.readouterr().out == ""
+        tools.arm_self_kill(None)
+        assert tools._self_kill_seconds is None
 
 
 def test_app_dirs_covers_every_demo_app_in_the_repo():

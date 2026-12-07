@@ -175,7 +175,7 @@ Write each language the way a developer of that language would, not as a transla
 - The smoke tests start each demo with `dapr run -f`, so they also exercise the run file.
 - Failure paths aren't covered by the smoke tests. Check them by hand, for example by stopping the backing container, and note the result in the PR.
 - The agent tracks have their own READMEs, `RUNBOOK.md` and tests, and need an OpenAI key.
-- `tests/durable-agents/` is the one exception to "the smoke tests start each demo with `dapr run -f`": it starts each demo with `diagrid dev run`, and every run creates a throwaway Diagrid project and deletes it again, so it needs an OpenAI key **and** a Diagrid login (`diagrid login`, or `DIAGRID_API_KEY`). Without either it prints `SKIP:` and exits 75.
+- `tests/durable-agents/` is the one exception to "the smoke tests start each demo with `dapr run -f`": it starts each demo with `diagrid dev run`, and every run creates a throwaway Diagrid project and deletes it again, so it needs an OpenAI key **and** a Diagrid login (`diagrid login`, or `DIAGRID_API_KEY`). Without either, a smoke script prints `SKIP: <reason>` and exits **75**; `run-all.sh` turns that 75 into a `SKIP` row carrying the reason and **exits 0**, because its exit status is non-zero only when something FAILed. So read the summary, not the exit code, to tell a skipped leg from a passing one — `rc == 75` never reaches a caller of `run-all.sh`.
 
 ## Conventions for docs and commits
 

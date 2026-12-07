@@ -93,6 +93,14 @@ def read_sensor_log(fault_id: str) -> str:
 # there is nothing to key by run, and a process that has just started reads None.
 _self_kill_seconds: int | None = None
 
+# The largest value arm_self_kill will honour, and the reason there is a ceiling at all:
+# the crash has to land while check_power_routing is still running, or there is nothing in
+# flight to resume. Ask for 30 and the app would die after the tool had returned, the
+# resumed run would show TOOL 2 *once*, and the track's "once, twice, once" arithmetic
+# would quietly read false -- a lesson that looks broken rather than a value out of range.
+# So the ceiling is published, enforced here, and announced when it bites.
+MAX_KILL_AFTER_SECONDS: int = SLOW_TOOL_SECONDS - 1
+
 
 def arm_self_kill(seconds: int | None) -> None:
     """Ask the next run of check_power_routing to kill this process ``seconds`` into itself.
@@ -104,8 +112,22 @@ def arm_self_kill(seconds: int | None) -> None:
     model turn and the first tool ahead of it.
 
     Pass None to disarm.
+
+    Anything above ``MAX_KILL_AFTER_SECONDS`` is clamped to it, with a line in the log.
+    Clamping rather than refusing, because this is a teaching demo and the caller's
+    intent -- crash this run -- is unambiguous and still servable; printing rather than
+    clamping silently, because a value that was not honoured has to be visible to the
+    person who chose it.
     """
     global _self_kill_seconds
+    if seconds is not None and seconds > MAX_KILL_AFTER_SECONDS:
+        print(
+            f"NOTE: kill_after_seconds={seconds} is not inside check_power_routing, which "
+            f"runs for {SLOW_TOOL_SECONDS}s. Arming {MAX_KILL_AFTER_SECONDS}s instead, so "
+            "the crash lands while the tool is still in flight and there is a run to resume.",
+            flush=True,
+        )
+        seconds = MAX_KILL_AFTER_SECONDS
     _self_kill_seconds = seconds
 
 
