@@ -38,7 +38,7 @@ page walks you through them. Use this guide to run the demos on your own machine
   installed by `uv` on the first run; nothing is installed globally.
 - The [Diagrid CLI](https://docs.diagrid.io/catalyst/references/cli-reference/) (1.149.0
   or later) and a Diagrid account. Run `diagrid login` once.
-- An OpenAI API key, exported as `OPENAI_API_KEY`. The agent calls `gpt-4o-mini`.
+- An OpenAI API key, exported as `OPENAI_API_KEY`. The agent calls `gpt-4.1-mini`.
 - `curl`, to post a fault report.
 
 No Dapr CLI and no Docker. The shell commands below assume a POSIX shell (Git Bash, WSL,
@@ -68,7 +68,7 @@ housekeeping.
 | LangGraph | `langgraph` 1.2.25, `langchain-openai` 1.8.5 |
 | CrewAI | `crewai` 1.15.49 |
 | Strands | `strands-agents` 1.69.0 |
-| Model | `gpt-4o-mini` |
+| Model | `gpt-4.1-mini` |
 
 Demo 2 pins `fastapi`, `uvicorn` and `pydantic` on top of that, because it builds its own
 FastAPI app instead of letting `runner.serve()` build one — that is where the two `/crash`
@@ -513,6 +513,13 @@ runs. The demo-2 row is a second measurement and a different one: five runs of
 `tests/durable-agents/smoke-demo2.sh <framework>` per framework, each in its own throwaway
 project and each killing the app four seconds into the slow tool, counting the `TOOL` lines
 across the two run logs the crash leaves behind.
+
+> **These figures were measured on `gpt-4o-mini`, and the track now runs `gpt-4.1-mini`.**
+> The model was changed on 2026-12-07 because the OpenAI project behind CI has no access to
+> `gpt-4o-mini` (`403 model_not_found`). How reliably an agent follows three steps is a
+> property of the model as much as of the framework, so treat the rows below as the shape
+> that was true of the old model and expect to re-measure. The scripts that produced them
+> are unchanged and still in `tests/durable-agents/`.
 
 | | LangGraph | CrewAI | Strands |
 |---|---|---|---|
