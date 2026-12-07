@@ -213,9 +213,9 @@ What all three frameworks do show in among the `TOOL` lines is the odd 404:
 
 That is Diagrid probing the app connection with `GET /`, and no demo in this track serves
 a `/` route, so every probe answers 404. It is not the agent and not the framework, and it
-lands wherever it lands — the captured runs behind this guide carry three per run in each
-of the three frameworks, and in every one of them at least one falls between `TOOL 2` and
-`TOOL 3`. Read past them.
+lands wherever it lands — the demo 1 runs behind this guide carry three per run in each of
+the three frameworks, and in every one of them at least one falls between `TOOL 2` and
+`TOOL 3`. Demo 2's processes are killed partway, so they carry fewer. Read past them.
 
 The answer is JSON, and **its shape is the framework's, not the track's.** All three carry
 `instance_id`, `workflow_id` and `type` (`workflow_completed`; a run that failed also
@@ -278,7 +278,7 @@ Stop the demo with Ctrl+C in the `diagrid dev run` terminal.
 
 Same agent, different routes. Demo 2 serves exactly two, and they are not demo 1's:
 `POST /crash/run` and `POST /crash/kill`. **`POST /agent/run` and `GET /agent/run/{id}` are
-not on this demo** — those two come from `runner.serve()`, and demo 2 is the one app in the
+not on this demo** — those two come from `runner.serve()`, and demo 2 is the one demo in the
 track that does not call it: serve() builds a FastAPI app of its own, with no room on it
 for the `/crash` routes, so this demo builds its app by hand instead. So `POST /crash/run`
 is how you start a run here, there is no `GET` to poll one with, and the Console is where
