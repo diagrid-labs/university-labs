@@ -132,9 +132,16 @@ diagrid agent delete damage-control --wait --yes
 diagrid agent create damage-control --wait
 ```
 
-**Deleting the agent takes its workflow runs with it.** After the delete,
-`diagrid workflow list --id damage-control` is empty and the Console has nothing left to
+**Deleting the agent takes its workflow runs with it.** The Console has nothing left to
 show for the framework you were on, so look at a run *before* you switch, not after.
+Straight after the delete, and before the re-create:
+
+```bash
+$ diagrid workflow list --id damage-control
+No workflow executions found in project "meridian-repair" that match the selection filters
+```
+
+That is an ordinary empty result, not an error — the command still exits 0.
 
 Between demo 1 and demo 2 of the *same* framework there is nothing to delete.
 
@@ -354,9 +361,9 @@ have filed.
 
 ### Crashing it yourself
 
-`kill_after_seconds` is a convenience, not the lesson. Leave it out and crash the app by
-hand in the ten seconds after `TOOL 2` appears — Ctrl+C in the `diagrid dev run` terminal,
-or:
+`kill_after_seconds` is a convenience, not the lesson. Leave it out of the body and the
+run waits for you: `TOOL 2` prints `-- kill the app now (POST /crash/kill) to watch the
+run resume`, and you have its ten seconds to do exactly that, from a second terminal:
 
 ```bash
 curl -s -X POST localhost:5601/crash/kill
@@ -369,18 +376,44 @@ The app logs one line and goes, and `curl` reports the reset connection again:
 ❌ App process "damage-control" exited with exit code: 1
 ```
 
+From there it is demo 2 again: start the app, and the run resumes on its own.
+
 `POST /crash/kill` is demo scaffolding: an unauthenticated endpoint that terminates the
 process. It is there to make a crash reproducible on command. Don't copy it into anything
 real.
 
+**Don't reach for Ctrl+C instead.** Ctrl+C asks for an orderly shutdown, and an orderly
+shutdown is the one thing this demo is not about: uvicorn's handler lets the in-flight
+request finish first, and the in-flight request here is the `/crash/run` that is waiting
+on the whole run — so the likely outcome is the run completing normally, not a worker
+dying mid-activity. The demo's own kill path exists for exactly this reason: `tools.py`
+uses `os._exit` rather than `sys.exit`, because unwinding through uvicorn would be "a
+controlled exit wearing a crash's name". Use `/crash/kill` or `kill_after_seconds` to
+crash it, and keep Ctrl+C for stopping a demo you are finished with.
+
 ## The WARNING the Strands demos print
 
-Both Strands demos log one line, once per process, as the first run starts — right after
-the `READY:` line, and prefixed like every other app line:
+Both Strands demos log one line, once per process, prefixed like every other app line:
 
 ```text
 == APP - damage-control == No state store configured for runner 'damage-control': conversation history is kept in this process only and will not survive a restart or be shared between replicas. Add a Dapr state component named 'agent-memory' (or pass state_store) for durable history.
 ```
+
+**Where it appears is worth a moment, because it is demo 2's lesson showing up in the
+logging.** The line is printed the first time the process touches the history store, and
+the two ends of the conversation are two different activities:
+
+- **A fresh run** starts with `strands_load_history`, so the line lands right after
+  `READY:`, before `TOOL 1`.
+- **The restarted process in demo 2** never runs `strands_load_history` — that activity
+  completed before the crash and is replayed from the workflow's history instead of being
+  executed again, exactly as `TOOL 1` is. So nothing warns while the run resumes. The
+  first history call this process makes is `strands_save_history`, at the end of the run,
+  and the line appears **after `TOOL 3`** instead.
+
+If you only ever read the fresh-run case you would conclude the warning marks the start of
+a run. It marks the first history access, and on a resumed run that is the save at the
+end.
 
 It is the SDK's own line, it is true, and on the face of it it is the exact opposite of
 what demo 2 goes on to prove. It is not. Read it carefully: it is about **conversation
