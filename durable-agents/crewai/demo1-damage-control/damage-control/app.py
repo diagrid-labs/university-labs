@@ -57,7 +57,7 @@ from tools import SENSOR_LOG, TOOLS  # noqa: E402
 # The agent name is also the Diagrid App ID, and the folder this file lives in.
 # `diagrid agent create damage-control` registers it before the app starts.
 AGENT_NAME = "damage-control"
-MODEL = "gpt-4o-mini"
+MODEL = "gpt-4.1-mini"
 
 # LangGraph's copy of this demo puts all of the below in one SYSTEM_PROMPT. CrewAI
 # builds the system prompt itself out of the agent's role, goal and backstory and the
