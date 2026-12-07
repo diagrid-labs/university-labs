@@ -1,0 +1,37 @@
+[project]
+name = "damage-control"
+version = "0.1.0"
+description = "The ISV Meridian's damage-control officer surviving a crash, as a durable Strands agent on Diagrid."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # The diagrid package brings the DaprWorkflowAgentRunner that turns the Strands
+    # agent loop into a durable Dapr Workflow: one strands_call_model per model turn
+    # and one strands_execute_tool per tool call, with strands_load_history and
+    # strands_save_history around the loop.
+    #
+    # The `strands` extra already pulls `openai`, so `strands-agents[openai]` is not
+    # needed to construct OpenAIModel -- diagrid[strands]==0.5.5 asks for
+    # `openai>=2.33.0` by name, and `from strands.models.openai import OpenAIModel`
+    # imports cleanly with only this list installed. The `[openai]` extra would add
+    # aws-bedrock-token-generator, which this demo never touches.
+    "diagrid[strands]==0.5.5",
+    # diagrid asks for dapr>=1.19.0; the repo pins the Dapr SDK exactly, so a
+    # `uv lock --upgrade` cannot move the runtime under the demo without a diff.
+    # It is also where dapr.ext.workflow's DaprWorkflowClient comes from, which
+    # app.py uses to attach to a run that is already there.
+    "dapr==1.19.0",
+    # diagrid[strands] asks for strands-agents>=1.38.0, open at the top. Pinned
+    # exactly here for the same reason the Dapr SDK is: the agent loop, and with it
+    # the tool sequence this track measures, belongs to this version of Strands.
+    "strands-agents==1.69.0",
+    # Demo 1 gets fastapi, uvicorn and pydantic for free, because runner.serve()
+    # imports them. This demo builds its own FastAPI app for the /crash routes and
+    # imports all three itself, so it asks for them by name rather than relying on
+    # another package's dependency staying what it is today. These are LangGraph
+    # demo 2's pins unchanged: nothing in the Strands dependency tree narrows them
+    # the way CrewAI narrows pydantic, so all three frameworks' demo 2 can run the
+    # same three versions.
+    "fastapi==0.165.1",
+    "uvicorn==0.55.0",
+    "pydantic==2.13.5",
+]

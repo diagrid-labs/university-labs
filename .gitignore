@@ -200,6 +200,14 @@ agents/**/.dapr/
 deepagents/**/.dapr/
 langgraph/**/.dapr/
 
+# Durable agents track: virtual environments and the `diagrid dev run` logs the
+# smoke tests write into each demo folder.
+durable-agents/**/.venv/
+durable-agents/**/.diagrid/
+
+# What stability-demo1.sh records: one run log and one answer per agent run.
+tests/durable-agents/.stability/
+
 ####################
 # OS / Misc
 ####################

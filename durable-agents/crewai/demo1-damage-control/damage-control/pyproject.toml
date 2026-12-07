@@ -1,0 +1,18 @@
+[project]
+name = "damage-control"
+version = "0.1.0"
+description = "The ISV Meridian's damage-control officer, as a durable CrewAI agent on Diagrid."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # The diagrid package brings the DaprWorkflowAgentRunner that turns the CrewAI
+    # agent loop into a durable Dapr Workflow: one call_llm_activity per model turn
+    # and one execute_tool_activity per tool call.
+    "diagrid[crewai]==0.5.5",
+    # diagrid asks for dapr>=1.19.0; the repo pins the Dapr SDK exactly, so a
+    # `uv lock --upgrade` cannot move the runtime under the demo without a diff.
+    "dapr==1.19.0",
+    # diagrid[crewai] asks for crewai>=1.15.39,<1.16. Pinned exactly here for the same
+    # reason the Dapr SDK is: the agent loop, and with it the tool sequence this track
+    # measures, belongs to this version of CrewAI.
+    "crewai==1.15.49",
+]

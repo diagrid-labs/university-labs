@@ -1,0 +1,24 @@
+[project]
+name = "damage-control"
+version = "0.1.0"
+description = "The ISV Meridian's damage-control officer surviving a crash, as a durable LangGraph agent on Diagrid."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    # The diagrid package brings the DaprWorkflowGraphRunner that turns every
+    # LangGraph node into a durable Dapr Workflow activity.
+    "diagrid[langgraph]==0.5.5",
+    # diagrid asks for dapr>=1.19.0; the repo pins the Dapr SDK exactly, so a
+    # `uv lock --upgrade` cannot move the runtime under the demo without a diff.
+    # It is also where dapr.ext.workflow's DaprWorkflowClient comes from, which
+    # app.py uses to attach to a run that is already there.
+    "dapr==1.19.0",
+    "langchain-openai==1.8.5",
+    "langgraph==1.2.25",
+    # Demo 1 gets fastapi, uvicorn and pydantic for free, because runner.serve()
+    # imports them. This demo builds its own FastAPI app for the /crash routes and
+    # imports all three itself, so it asks for them by name rather than relying on
+    # another package's dependency staying what it is today.
+    "fastapi==0.165.1",
+    "uvicorn==0.55.0",
+    "pydantic==2.13.5",
+]
