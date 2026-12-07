@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Dapr.Actors.Next" Version="1.19.1" />
+    <!-- The sensor calls engineering through service invocation, from inside its actor turn. -->
+    <PackageReference Include="Dapr.Client" Version="1.19.1" />
+  </ItemGroup>
+
+</Project>
