@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import sys
 import threading
@@ -73,10 +74,10 @@ from tools import SENSOR_LOG, TOOLS, arm_self_kill  # noqa: E402
 AGENT_NAME = "damage-control"
 MODEL = "gpt-4.1-mini"
 
-# LangGraph's copy of this demo puts all of the below in one SYSTEM_PROMPT. CrewAI
-# builds the system prompt itself out of the agent's role, goal and backstory and the
-# task's description, so the same words are split across three fields here rather than
-# rewritten. The fault report arrives as the task description, from POST /crash/run.
+# CrewAI builds the system prompt itself, out of the agent's role, goal and backstory
+# and the task's description, so the officer's instructions are split across the three
+# fields below rather than written as one block of text. The fault report arrives as
+# the task description, from POST /crash/run.
 AGENT_ROLE = "the damage-control officer of the ISV Meridian"
 
 AGENT_GOAL = (
@@ -90,13 +91,11 @@ AGENT_GOAL = (
 # so the prompt can never drift from the data.
 #
 # "calling each tool once and waiting for its answer before the next one" is doing less
-# work in this framework than it does in LangGraph's copy, and it is worth knowing why.
-# There, a model that asked for two tools in one turn would get them both in a single
-# ToolNode, which is a single workflow activity, and a crash inside the second would
-# take the first down with it. CrewAI's workflow gives every tool call its own
-# execute_tool_activity however the model batches them, so the arithmetic in the smoke
-# test survives a batched turn here. The instruction stays because the lesson is the
-# order of the tools, not only the shape of the checkpoints.
+# work here than it looks. CrewAI's workflow gives every tool call its own
+# execute_tool_activity however the model batches them, so a turn that asked for two
+# tools at once would still be two checkpoints and the arithmetic below would still
+# hold. The instruction stays because the lesson is the order of the tools, not only
+# the shape of the checkpoints.
 AGENT_BACKSTORY = f"""A fault report has come in. Handle it in exactly this order,
 calling each tool once and waiting for its answer before the next one:
 
@@ -112,19 +111,17 @@ Then write a short assessment in plain prose: what the sensors show, whether a
 reroute is needed, and the repair order ID. Do not call any tool twice and do
 not skip one."""
 
-# tools.py holds plain functions so that every framework's copy of this demo can
-# be identical. Here CrewAI reads each one's name, arguments and docstring and
-# turns it into a tool the model can call. The line is LangGraph's, unchanged --
-# only the import above differs, because both frameworks' decorators take a bare
-# function and read the same three things off it.
+# tools.py holds plain functions so that every framework's copy of this demo can be
+# identical. CrewAI's `tool` decorator takes a bare function and reads its name, its
+# arguments and its docstring off it, which is everything the model needs to call it.
 AGENT_TOOLS = [as_tool(function) for function in TOOLS]
 
-# temperature=0 is what LangGraph's copy asks for, and it is asked for here as a
-# statement of intent -- but read this before relying on it. diagrid 0.5.5's
-# call_llm_activity calls litellm with the model name, the messages and the tool
-# definitions, and nothing else, so the temperature on this object is not forwarded
-# and these runs are at OpenAI's default. That is why this framework's tool-sequence
-# fraction is measured rather than assumed; see tests/durable-agents/README.md.
+# temperature=0 is asked for here as a statement of intent -- but read this before
+# relying on it. diagrid 0.5.5's call_llm_activity calls litellm with the model name,
+# the messages and the tool definitions, and nothing else, so the temperature on this
+# object is not forwarded and these runs are at OpenAI's default. That is why this
+# demo's tool-sequence fraction is measured rather than assumed; see
+# tests/durable-agents/README.md.
 agent = Agent(
     role=AGENT_ROLE,
     goal=AGENT_GOAL,
@@ -394,12 +391,10 @@ async def crash_run(request: CrashRunRequest) -> JSONResponse:
             # the scheduling happens, then close it: the wait below is the blocking
             # part, and it is the same wait the call after the restart uses.
             #
-            # This is the one call in this demo that is not LangGraph's. CrewAI's
-            # run_async takes a Task and a required session_id where LangGraph's takes
-            # a messages dict and an optional thread_id, so the fault report is wrapped
-            # in the Task that serve() would otherwise have built, with the same
-            # expected_output serve() hard codes. session_id is the run ID too: one
-            # session, one run, one thing to type into the Console.
+            # CrewAI's run_async takes a Task and a required session_id, so the fault
+            # report is wrapped in the Task that serve() would otherwise have built,
+            # with the same expected_output serve() hard codes. session_id is the run
+            # ID too: one session, one run, one thing to type into the Console.
             stream = runner.run_async(
                 task=Task(
                     description=request.prompt,
@@ -458,12 +453,11 @@ async def crash_run(request: CrashRunRequest) -> JSONResponse:
             run_id, message=f"run {run_id} ended as {status}", status_code=500
         )
 
-    # The `.get("output", payload)` is doing framework work. LangGraph's workflow
-    # returns {"output": ..., "steps": ..., "status": ...}; CrewAI's returns
-    # {"final_response": ..., "messages": [...], "iterations": ..., "status": ...}
-    # with no outer "output" key, so this hands back the whole thing. Either way
-    # ``result`` is the agent's answer with its working shown -- the prose in
-    # final_response and, under it, the message history the tools wrote into.
+    # CrewAI's workflow returns {"final_response": ..., "messages": [...],
+    # "iterations": ..., "status": ...}, with no outer "output" key, so the
+    # `.get("output", payload)` hands back the whole thing. Either way ``result`` is
+    # the agent's answer with its working shown -- the prose in final_response and,
+    # under it, the message history the tools wrote into.
     payload = json.loads(state.serialized_output)
     result = payload.get("output", payload)
     if existing is not None:
@@ -496,6 +490,33 @@ async def crash_kill() -> None:
     # uvicorn and runs the shutdown paths on the way out. That is a controlled exit,
     # which is the opposite of what this demo simulates.
     os._exit(1)
+
+
+# ------------------------------------------------------------- probe noise ----
+# Diagrid probes this app's connection every few seconds with GET /, and uvicorn
+# writes an access-log line for every request it serves. No demo in this track serves
+# a / route, so left alone that is a 404 line every few seconds in the terminal you
+# read the TOOL lines out of. This drops those lines and only those: your own POST is
+# still logged, and so is a 404 on any other path, because a request you made and got
+# wrong is not noise. The probe still gets its 404, which is the honest answer to a
+# route that does not exist, and a fine way to check from outside that the app is up.
+class QuietRootProbe(logging.Filter):
+    """Drop uvicorn's access-log line for GET /, which is only Diagrid probing."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # The access record's args are (client, method, path, http_version, status).
+        args = record.args
+        return not (
+            isinstance(args, tuple)
+            and len(args) >= 3
+            and args[1] == "GET"
+            and args[2] == "/"
+        )
+
+
+# Added before the server starts, which is what makes it stick: uvicorn configures
+# logging as it starts, and that replaces this logger's handlers but not its filters.
+logging.getLogger("uvicorn.access").addFilter(QuietRootProbe())
 
 
 if __name__ == "__main__":

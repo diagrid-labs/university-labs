@@ -12,20 +12,14 @@ and ``strands_save_history``. Diagrid checkpoints after every one of them, so
 killing this process halfway through resumes at the activity it was on -- which
 is what demo 2 is about.
 
-Two places where this demo is not a transcription of the other two:
+Two things here are worth a second look:
 
 * **The model is built by hand.** Strands defaults to Amazon Bedrock, so the
   OpenAI model is constructed explicitly. That is also why ``temperature`` really
-  reaches the model here: diagrid's ``strands_call_model`` calls
-  ``agent.model.stream(...)`` and lets Strands build the request. CrewAI's copy of
-  this demo declares the same temperature and does not get it -- see the comment
-  on ``MODEL_PARAMS`` below.
-* **The step grain.** LangGraph's runner records one activity per *graph node*,
-  named after the node -- open that demo in the Console and the steps read
-  ``officer`` and ``tools``, which are the names its author gave them. A model
-  turn asking for two tools at once runs them both inside one ``tools`` node,
-  which is one checkpoint. Strands, like CrewAI, records one activity per tool
-  call, always, however the model batches them. Same lesson, finer grain.
+  reaches the model here -- see the comment on ``MODEL_PARAMS`` below.
+* **The step grain.** One checkpoint per tool call, always, however the model
+  batches them: a turn that asks for two tools at once is two
+  ``strands_execute_tool`` steps, not one.
 
 Start it with the run file next to this folder, not by hand:
 
@@ -34,6 +28,7 @@ Start it with the run file next to this folder, not by hand:
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -68,11 +63,6 @@ from tools import SENSOR_LOG, TOOLS  # noqa: E402
 AGENT_NAME = "damage-control"
 MODEL = "gpt-4.1-mini"
 
-# Strands takes one system prompt, the way LangGraph's copy does, so the words
-# below are LangGraph's unchanged. CrewAI is the odd one out: it builds the system
-# prompt itself out of a role, a goal and a backstory, so the same text is split
-# across three fields there.
-#
 # The order of the tools is the lesson, so the prompt states it rather than
 # leaving it to the model. The known fault IDs come from the sensor log itself,
 # so the prompt can never drift from the data.
@@ -93,20 +83,15 @@ Then write a short assessment in plain prose: what the sensors show, whether a
 reroute is needed, and the repair order ID. Do not call any tool twice and do
 not skip one."""
 
-# tools.py holds plain functions so that every framework's copy of this demo can
-# be identical. Here Strands reads each one's name, arguments and docstring and
-# turns it into a tool the model can call. The line is LangGraph's and CrewAI's,
-# unchanged -- only the import above differs, because all three frameworks'
-# decorators take a bare function and read the same three things off it.
+# tools.py holds plain functions so that every framework's copy of this demo can be
+# identical. Strands' `tool` decorator takes a bare function and reads its name, its
+# arguments and its docstring off it, which is everything the model needs to call it.
 AGENT_TOOLS = [as_tool(function) for function in TOOLS]
 
-# Merged straight into the OpenAI chat-completions request body by the Strands
-# model object, so temperature=0 is applied here and not merely asked for. That
-# is worth stating, because it is exactly what CrewAI's copy of this demo loses:
-# diagrid 0.5.5's Strands activity calls `agent.model.stream(...)` and lets
-# Strands build the request, where its CrewAI activity rebuilds the call itself
-# out of the model name, the messages and the tool definitions and drops
-# everything else. Checked against the installed package rather than assumed --
+# Merged straight into the OpenAI chat-completions request body by the Strands model
+# object, so temperature=0 is applied here and not merely asked for: diagrid 0.5.5's
+# strands_call_model calls `agent.model.stream(...)` and lets Strands build the
+# request. Checked against the installed package rather than assumed --
 # OpenAIModel.format_request ends with `**params`, and the request it returns for
 # this model carries `temperature: 0`.
 MODEL_PARAMS = {"temperature": 0}
@@ -245,6 +230,33 @@ def announce_when_ready(client: DaprWorkflowClient) -> None:
     # this thread's business, not the learner's.
     print(READY_LINE, flush=True)
     remove_readiness_probe(client)
+
+
+# ------------------------------------------------------------- probe noise ----
+# Diagrid probes this app's connection every few seconds with GET /, and uvicorn
+# writes an access-log line for every request it serves. No demo in this track serves
+# a / route, so left alone that is a 404 line every few seconds in the terminal you
+# read the TOOL lines out of. This drops those lines and only those: your own POST is
+# still logged, and so is a 404 on any other path, because a request you made and got
+# wrong is not noise. The probe still gets its 404, which is the honest answer to a
+# route that does not exist, and a fine way to check from outside that the app is up.
+class QuietRootProbe(logging.Filter):
+    """Drop uvicorn's access-log line for GET /, which is only Diagrid probing."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # The access record's args are (client, method, path, http_version, status).
+        args = record.args
+        return not (
+            isinstance(args, tuple)
+            and len(args) >= 3
+            and args[1] == "GET"
+            and args[2] == "/"
+        )
+
+
+# Added before the server starts, which is what makes it stick: uvicorn configures
+# logging as it starts, and that replaces this logger's handlers but not its filters.
+logging.getLogger("uvicorn.access").addFilter(QuietRootProbe())
 
 
 if __name__ == "__main__":

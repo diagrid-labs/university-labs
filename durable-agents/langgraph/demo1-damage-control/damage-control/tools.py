@@ -7,10 +7,10 @@ purpose -- it is the window the crash demo kills the process in.
 
 This module is plain Python: no agent framework, no LLM client, no Dapr. The
 framework wiring lives in app.py, which binds the functions in ``TOOLS`` as the
-agent's tools, in that order. Keeping the tools framework-free is what lets the
-CrewAI, LangGraph and Strands versions of this demo share one identical file,
-and lets ``tests/durable-agents/test_tools.py`` check them all without
-installing a single agent framework.
+agent's tools, in that order. Keeping the tools framework-free is what lets every
+framework's version of this demo share one identical file, and lets
+``tests/durable-agents/test_tools.py`` check them all without installing a single
+agent framework.
 """
 
 from __future__ import annotations

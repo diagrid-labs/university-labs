@@ -16,6 +16,7 @@ Start it with the run file next to this folder, not by hand:
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -217,6 +218,33 @@ def announce_when_ready(client: DaprWorkflowClient) -> None:
     # this thread's business, not the learner's.
     print(READY_LINE, flush=True)
     remove_readiness_probe(client)
+
+
+# ------------------------------------------------------------- probe noise ----
+# Diagrid probes this app's connection every few seconds with GET /, and uvicorn
+# writes an access-log line for every request it serves. No demo in this track serves
+# a / route, so left alone that is a 404 line every few seconds in the terminal you
+# read the TOOL lines out of. This drops those lines and only those: your own POST is
+# still logged, and so is a 404 on any other path, because a request you made and got
+# wrong is not noise. The probe still gets its 404, which is the honest answer to a
+# route that does not exist, and a fine way to check from outside that the app is up.
+class QuietRootProbe(logging.Filter):
+    """Drop uvicorn's access-log line for GET /, which is only Diagrid probing."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # The access record's args are (client, method, path, http_version, status).
+        args = record.args
+        return not (
+            isinstance(args, tuple)
+            and len(args) >= 3
+            and args[1] == "GET"
+            and args[2] == "/"
+        )
+
+
+# Added before the server starts, which is what makes it stick: uvicorn configures
+# logging as it starts, and that replaces this logger's handlers but not its filters.
+logging.getLogger("uvicorn.access").addFilter(QuietRootProbe())
 
 
 if __name__ == "__main__":
