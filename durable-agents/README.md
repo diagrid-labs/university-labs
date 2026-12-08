@@ -205,17 +205,15 @@ CrewAI and Strands print no lines of their own between the `TOOL` lines:
 == APP - damage-control ==   [ACTIVITY] Executing node 'tools' as Dapr activity
 ```
 
-What all three frameworks do show in among the `TOOL` lines is the odd 404:
-
-```text
-== APP - damage-control == INFO:     10.0.84.181:0 - "GET / HTTP/1.1" 404 Not Found
-```
-
-That is Diagrid probing the app connection with `GET /`, and no demo in this track serves
-a `/` route, so every probe answers 404. It is not the agent and not the framework, and it
-lands wherever it lands — the demo 1 runs behind this guide carry three per run in each of
-the three frameworks, and in every one of them at least one falls between `TOOL 2` and
-`TOOL 3`. Demo 2's processes are killed partway, so they carry fewer. Read past them.
+**What you won't see is Diagrid's probe.** It asks the app connection for `GET /` every
+few seconds, and uvicorn logs a line for every request it serves, so left alone a run of
+this length carries three of them — the runs behind this guide put at least one between
+`TOOL 2` and `TOOL 3` in all three frameworks. Every `app.py` in this track adds a filter
+to uvicorn's access logger (`QuietRootProbe`, at the bottom of the file) that drops the
+line for `GET /` and nothing else: your own `POST` is still logged, and so is a 404 on a
+path you got wrong. The probe itself still gets a `404`, which is the right answer to a
+route no demo serves, and lab 4 of the Instruqt track uses it as its "is the app up?"
+check.
 
 The answer is JSON, and **its shape is the framework's, not the track's.** All three carry
 `instance_id`, `workflow_id` and `type` (`workflow_completed`; a run that failed also

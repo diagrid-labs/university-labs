@@ -11,13 +11,9 @@ and ``execute_tool_activity`` for each tool call. Diagrid checkpoints after ever
 one of them, so killing this process halfway through resumes at the activity it
 was on -- which is what demo 2 is about.
 
-That is the one place this demo is not a transcription of the LangGraph one.
-LangGraph's runner records one activity per *graph node*, named after the node --
-open that demo in the Console and the steps read ``officer`` and ``tools``, which
-are the names its author gave them. A model turn asking for two tools at once runs
-them both inside one ``tools`` node, which is one checkpoint. CrewAI records one
-activity per tool call, always, however the model batches them. Same lesson, finer
-grain.
+The grain is one checkpoint per tool call, always, however the model batches them:
+a turn that asks for two tools at once is two ``execute_tool_activity`` steps, not
+one.
 
 Start it with the run file next to this folder, not by hand:
 
@@ -26,6 +22,7 @@ Start it with the run file next to this folder, not by hand:
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 import threading
@@ -59,10 +56,10 @@ from tools import SENSOR_LOG, TOOLS  # noqa: E402
 AGENT_NAME = "damage-control"
 MODEL = "gpt-4.1-mini"
 
-# LangGraph's copy of this demo puts all of the below in one SYSTEM_PROMPT. CrewAI
-# builds the system prompt itself out of the agent's role, goal and backstory and the
-# task's description, so the same words are split across three fields here rather than
-# rewritten. The fault report arrives as the task description, from POST /agent/run.
+# CrewAI builds the system prompt itself, out of the agent's role, goal and backstory
+# and the task's description, so the officer's instructions are split across the three
+# fields below rather than written as one block of text. The fault report arrives as
+# the task description, from POST /agent/run.
 AGENT_ROLE = "the damage-control officer of the ISV Meridian"
 
 AGENT_GOAL = (
@@ -89,19 +86,17 @@ Then write a short assessment in plain prose: what the sensors show, whether a
 reroute is needed, and the repair order ID. Do not call any tool twice and do
 not skip one."""
 
-# tools.py holds plain functions so that every framework's copy of this demo can
-# be identical. Here CrewAI reads each one's name, arguments and docstring and
-# turns it into a tool the model can call. The line is LangGraph's, unchanged --
-# only the import above differs, because both frameworks' decorators take a bare
-# function and read the same three things off it.
+# tools.py holds plain functions so that every framework's copy of this demo can be
+# identical. CrewAI's `tool` decorator takes a bare function and reads its name, its
+# arguments and its docstring off it, which is everything the model needs to call it.
 AGENT_TOOLS = [as_tool(function) for function in TOOLS]
 
-# temperature=0 is what LangGraph's copy asks for, and it is asked for here as a
-# statement of intent -- but read this before relying on it. diagrid 0.5.5's
-# call_llm_activity calls litellm with the model name, the messages and the tool
-# definitions, and nothing else, so the temperature on this object is not forwarded
-# and these runs are at OpenAI's default. That is why this framework's tool-sequence
-# fraction is measured rather than assumed; see tests/durable-agents/README.md.
+# temperature=0 is asked for here as a statement of intent -- but read this before
+# relying on it. diagrid 0.5.5's call_llm_activity calls litellm with the model name,
+# the messages and the tool definitions, and nothing else, so the temperature on this
+# object is not forwarded and these runs are at OpenAI's default. That is why this
+# demo's tool-sequence fraction is measured rather than assumed; see
+# tests/durable-agents/README.md.
 agent = Agent(
     role=AGENT_ROLE,
     goal=AGENT_GOAL,
@@ -226,6 +221,33 @@ def announce_when_ready(client: DaprWorkflowClient) -> None:
     # this thread's business, not the learner's.
     print(READY_LINE, flush=True)
     remove_readiness_probe(client)
+
+
+# ------------------------------------------------------------- probe noise ----
+# Diagrid probes this app's connection every few seconds with GET /, and uvicorn
+# writes an access-log line for every request it serves. No demo in this track serves
+# a / route, so left alone that is a 404 line every few seconds in the terminal you
+# read the TOOL lines out of. This drops those lines and only those: your own POST is
+# still logged, and so is a 404 on any other path, because a request you made and got
+# wrong is not noise. The probe still gets its 404, which is the honest answer to a
+# route that does not exist, and a fine way to check from outside that the app is up.
+class QuietRootProbe(logging.Filter):
+    """Drop uvicorn's access-log line for GET /, which is only Diagrid probing."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # The access record's args are (client, method, path, http_version, status).
+        args = record.args
+        return not (
+            isinstance(args, tuple)
+            and len(args) >= 3
+            and args[1] == "GET"
+            and args[2] == "/"
+        )
+
+
+# Added before the server starts, which is what makes it stick: uvicorn configures
+# logging as it starts, and that replaces this logger's handlers but not its filters.
+logging.getLogger("uvicorn.access").addFilter(QuietRootProbe())
 
 
 if __name__ == "__main__":

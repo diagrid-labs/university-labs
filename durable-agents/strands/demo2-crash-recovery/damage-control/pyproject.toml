@@ -27,10 +27,9 @@ dependencies = [
     # Demo 1 gets fastapi, uvicorn and pydantic for free, because runner.serve()
     # imports them. This demo builds its own FastAPI app for the /crash routes and
     # imports all three itself, so it asks for them by name rather than relying on
-    # another package's dependency staying what it is today. These are LangGraph
-    # demo 2's pins unchanged: nothing in the Strands dependency tree narrows them
-    # the way CrewAI narrows pydantic, so all three frameworks' demo 2 can run the
-    # same three versions.
+    # another package's dependency staying what it is today. Nothing in the Strands
+    # dependency tree narrows any of the three, so these are the newest versions at
+    # the time the demo was written.
     "fastapi==0.165.1",
     "uvicorn==0.55.0",
     "pydantic==2.13.5",

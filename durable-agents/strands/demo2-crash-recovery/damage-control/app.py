@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import sys
 import threading
@@ -74,24 +75,17 @@ from tools import SENSOR_LOG, TOOLS, arm_self_kill  # noqa: E402
 AGENT_NAME = "damage-control"
 MODEL = "gpt-4.1-mini"
 
-# Strands takes one system prompt, the way LangGraph's copy does, so the words
-# below are LangGraph's unchanged. CrewAI is the odd one out: it builds the system
-# prompt itself out of a role, a goal and a backstory, so the same text is split
-# across three fields there.
-#
 # The order of the tools is the lesson, so the prompt states it rather than
 # leaving it to the model. The known fault IDs come from the sensor log itself,
 # so the prompt can never drift from the data.
 #
 # "calling each tool once and waiting for its answer before the next one" is doing less
-# work in this framework than it does in LangGraph's copy, and it is worth knowing why.
-# There, a model that asked for two tools in one turn would get them both in a single
-# ToolNode, which is a single workflow activity, and a crash inside the second would
-# take the first down with it. Strands' workflow gives every tool call its own
+# work here than it looks. Strands' workflow gives every tool call its own
 # strands_execute_tool activity however the model batches them -- its loop yields one
-# ctx.call_activity per tool use -- so the arithmetic in the smoke test survives a
-# batched turn here. The instruction stays because the lesson is the order of the
-# tools, not only the shape of the checkpoints.
+# ctx.call_activity per tool use -- so a turn that asked for two tools at once would
+# still be two checkpoints and the arithmetic below would still hold. The instruction
+# stays because the lesson is the order of the tools, not only the shape of the
+# checkpoints.
 SYSTEM_PROMPT = f"""You are the damage-control officer of the ISV Meridian.
 
 A fault report has come in. Handle it in exactly this order, calling each tool
@@ -109,20 +103,15 @@ Then write a short assessment in plain prose: what the sensors show, whether a
 reroute is needed, and the repair order ID. Do not call any tool twice and do
 not skip one."""
 
-# tools.py holds plain functions so that every framework's copy of this demo can
-# be identical. Here Strands reads each one's name, arguments and docstring and
-# turns it into a tool the model can call. The line is LangGraph's and CrewAI's,
-# unchanged -- only the import above differs, because all three frameworks'
-# decorators take a bare function and read the same three things off it.
+# tools.py holds plain functions so that every framework's copy of this demo can be
+# identical. Strands' `tool` decorator takes a bare function and reads its name, its
+# arguments and its docstring off it, which is everything the model needs to call it.
 AGENT_TOOLS = [as_tool(function) for function in TOOLS]
 
-# Merged straight into the OpenAI chat-completions request body by the Strands
-# model object, so temperature=0 is applied here and not merely asked for. That
-# is worth stating, because it is exactly what CrewAI's copy of this demo loses:
-# diagrid 0.5.5's Strands activity calls `agent.model.stream(...)` and lets
-# Strands build the request, where its CrewAI activity rebuilds the call itself
-# out of the model name, the messages and the tool definitions and drops
-# everything else. Checked against the installed package rather than assumed --
+# Merged straight into the OpenAI chat-completions request body by the Strands model
+# object, so temperature=0 is applied here and not merely asked for: diagrid 0.5.5's
+# strands_call_model calls `agent.model.stream(...)` and lets Strands build the
+# request. Checked against the installed package rather than assumed --
 # OpenAIModel.format_request ends with `**params`, and the request it returns for
 # this model carries `temperature: 0`.
 MODEL_PARAMS = {"temperature": 0}
@@ -397,12 +386,10 @@ async def crash_run(request: CrashRunRequest) -> JSONResponse:
             # part, and it is the same wait the call after the restart uses.
             #
             # Strands' run_async takes the fault report as a plain string and a
-            # required session_id, where LangGraph's takes a messages dict and an
-            # optional thread_id and CrewAI's takes a built Task. So this is the
-            # shortest of the three calls -- there is no Task and no expected_output
-            # to construct, because Strands' workflow input is {"task", "session_id"}
-            # and nothing else. session_id is the run ID too: one session, one run,
-            # one thing to type into the Console.
+            # required session_id, and nothing else: its workflow input is
+            # {"task", "session_id"}, so there is no Task and no expected_output to
+            # construct here. session_id is the run ID too: one session, one run, one
+            # thing to type into the Console.
             stream = runner.run_async(
                 task=request.prompt,
                 session_id=run_id,
@@ -457,12 +444,11 @@ async def crash_run(request: CrashRunRequest) -> JSONResponse:
             run_id, message=f"run {run_id} ended as {status}", status_code=500
         )
 
-    # The `.get("output", payload)` is doing framework work. LangGraph's workflow
-    # returns {"output": ..., "steps": ..., "status": ...}; Strands' returns
-    # {"result": ..., "tool_calls": [...]} with no outer "output" key, so this hands
-    # back the whole thing. Either way ``result`` is the agent's answer with its
-    # working shown -- the prose in ``result`` and, under it, one entry per tool call
-    # the officer made, with the arguments it passed.
+    # Strands' workflow returns {"result": ..., "tool_calls": [...]}, with no outer
+    # "output" key, so the `.get("output", payload)` hands back the whole thing.
+    # Either way ``result`` is the agent's answer with its working shown -- the prose
+    # in ``result`` and, under it, one entry per tool call the officer made, with the
+    # arguments it passed.
     payload = json.loads(state.serialized_output)
     result = payload.get("output", payload)
     if existing is not None:
@@ -495,6 +481,33 @@ async def crash_kill() -> None:
     # uvicorn and runs the shutdown paths on the way out. That is a controlled exit,
     # which is the opposite of what this demo simulates.
     os._exit(1)
+
+
+# ------------------------------------------------------------- probe noise ----
+# Diagrid probes this app's connection every few seconds with GET /, and uvicorn
+# writes an access-log line for every request it serves. No demo in this track serves
+# a / route, so left alone that is a 404 line every few seconds in the terminal you
+# read the TOOL lines out of. This drops those lines and only those: your own POST is
+# still logged, and so is a 404 on any other path, because a request you made and got
+# wrong is not noise. The probe still gets its 404, which is the honest answer to a
+# route that does not exist, and a fine way to check from outside that the app is up.
+class QuietRootProbe(logging.Filter):
+    """Drop uvicorn's access-log line for GET /, which is only Diagrid probing."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        # The access record's args are (client, method, path, http_version, status).
+        args = record.args
+        return not (
+            isinstance(args, tuple)
+            and len(args) >= 3
+            and args[1] == "GET"
+            and args[2] == "/"
+        )
+
+
+# Added before the server starts, which is what makes it stick: uvicorn configures
+# logging as it starts, and that replaces this logger's handlers but not its filters.
+logging.getLogger("uvicorn.access").addFilter(QuietRootProbe())
 
 
 if __name__ == "__main__":

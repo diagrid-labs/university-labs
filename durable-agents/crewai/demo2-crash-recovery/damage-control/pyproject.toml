@@ -21,10 +21,9 @@ dependencies = [
     # imports them. This demo builds its own FastAPI app for the /crash routes and
     # imports all three itself, so it asks for them by name rather than relying on
     # another package's dependency staying what it is today.
-    # LangGraph's copy of this demo pins pydantic==2.13.5. CrewAI 1.15.49 asks for
-    # pydantic>=2.11.9,<2.13, so this one pins the newest version both accept. The
-    # pin is still exact, and it is the version demo 1 resolves to as well, so the
-    # two CrewAI demos run the same pydantic.
+    # CrewAI 1.15.49 asks for pydantic>=2.11.9,<2.13, so this pins the newest version
+    # it accepts. It is the version demo 1 resolves to as well, so the two CrewAI
+    # demos run the same pydantic.
     "fastapi==0.165.1",
     "uvicorn==0.55.0",
     "pydantic==2.12.5",
